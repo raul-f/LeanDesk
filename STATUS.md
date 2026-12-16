@@ -2,12 +2,12 @@
 
 ## Resume here
 
-- **Module 1 · First proofs.** No attempts yet. Start with A in `Practice/FirstProofs.lean`.
+- **Module 1 · First proofs.** No attempts recorded. Start with A in `Practice/FirstProofs.lean`.
 - **Next action.** Write the equality chain for A on paper. Put the cursor after `by` and identify the goal and the two useful hypotheses. Ask for the syntax of just one step if needed.
 - **Current evidence.** None yet. A tutor's test of a solution gives no evidence about the learner.
 - **Open obstacle.** None reported. The first session works in the Playground. Local Lean and Mathlib setup remains unconfirmed.
 - **Next planned check.** Explain the effect of rewriting in A, then attempt B without hints. If B needed help, try a new variation later.
-- **Course decisions.** Review the depth of foundations and programming after Module 2. Choose a candidate result from your own work by Module 4.
+- **Upcoming reviews.** Session 5 introduces a flawed formalization. After Module 2, revisit foundations and the provisional 35 hours for Module 3. Shortlist two results of your own in Module 4 and revisit them after Module 5.
 
 ## Skill record
 
