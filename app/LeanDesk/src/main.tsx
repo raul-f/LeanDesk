@@ -327,6 +327,7 @@ function App() {
               <div className="state">
                 {layout === 'Trace' && !fatal && ready ? (
                   <Timeline
+                    fallback={<Goal goals={v.step!.goals} plain={plain} />}
                     step={v.step}
                     plain={plain}
                     issues={!!(errors || warnings)}

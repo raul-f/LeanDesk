@@ -47,9 +47,11 @@ export async function api<T = Reply>(
   const timeout = AbortSignal.timeout(
     name === 'diagnostics'
       ? 310000
-      : ['sync', 'goal', 'trace'].includes(name)
-        ? 65000
-        : 6500,
+      : name === 'trace'
+        ? 165000
+        : ['sync', 'goal'].includes(name)
+          ? 65000
+          : 6500,
   )
   const r = await fetch('/api/' + name, {
     method: 'POST',

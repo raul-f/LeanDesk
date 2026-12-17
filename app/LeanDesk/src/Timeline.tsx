@@ -5,6 +5,7 @@ import { I } from './art'
 type Row = Point & { source: string; lineStart: number; goals: string[] | null }
 type Trace = { steps: Row[]; active: number; start: number; total: number }
 type Props = {
+  fallback: React.ReactNode
   step?: Step
   plain: boolean
   jump: (p: Point) => void
@@ -34,8 +35,9 @@ function change(now: string, prev?: string | null) {
     </>
   )
 }
-export function Timeline({ step, plain, jump, issues }: Props) {
+export function Timeline({ step, plain, jump, issues, fallback }: Props) {
   const [data, setData] = useState<Trace>()
+  const [attempt, retry] = useState(0)
   const [error, setError] = useState('')
   const selected = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -66,7 +68,7 @@ export function Timeline({ step, plain, jump, issues }: Props) {
       cancelled = true
       controller.abort()
     }
-  }, [step])
+  }, [step, attempt])
   useEffect(() => {
     const b = selected.current,
       scroller = b?.closest('.scroll')
@@ -76,13 +78,24 @@ export function Timeline({ step, plain, jump, issues }: Props) {
     if (p.top < s.top || p.bottom > s.bottom)
       scroller.scrollTop += p.top - s.top - 16
   }, [data, plain])
-  if (error)
+  if (!data)
     return (
-      <p className="alarm">
-        Trace unavailable. {error} You can still use Goal.
-      </p>
+      <>
+        <div className="row spread caution" role="status">
+          {error ? (
+            <>
+              <span className="alarm">{error}</span>
+              <button className="ui tool" onClick={() => retry((n) => n + 1)}>
+                Retry Trace
+              </button>
+            </>
+          ) : (
+            <span className="muted">Preparing Trace…</span>
+          )}
+        </div>
+        {fallback}
+      </>
     )
-  if (!data) return <p className="muted">Reading proof steps…</p>
   if (!data.steps.length)
     return (
       <p className="muted">

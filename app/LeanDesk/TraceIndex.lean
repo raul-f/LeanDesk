@@ -1,4 +1,5 @@
-import Lean
+import Lean.Parser
+import Lean.Data.Lsp.Utf16
 
 /- A syntax-only index for the Infoview. Parse the supplied text without elaborating
    the worksheet or executing its commands. The language server supplies every goal. -/

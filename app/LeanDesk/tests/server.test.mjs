@@ -90,6 +90,27 @@ test('live worksheet', async (t) => {
       assert.deepEqual((await timeline(0, 1)).steps, [])
     },
   )
+  await t.test(
+    'a later unknown identifier does not hide a valid trace',
+    async () => {
+      const src = original + '\nexample (a : Nat) : Nat := missingName a\n'
+      const current = await post('sync', { text: src })
+      const result = await post('trace', {
+        token: current.token,
+        line: 6,
+        character: 9,
+      })
+      assert.equal(result.steps.length, 3)
+      assert.deepEqual(result.steps[2].goals, [])
+      const diag = await post('diagnostics', { token: current.token })
+      assert.ok(
+        diag.messages.some(
+          (d) => d.severity === 1 && d.message.includes('missingName'),
+        ),
+      )
+      assert.equal(readFileSync(f, 'utf8'), original)
+    },
+  )
   await t.test('direct CLI and actual intermediate goals', async () => {
     execFileSync('lean', [f], { cwd: dir })
     assert.match(

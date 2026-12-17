@@ -105,7 +105,11 @@ export function makeDesk(dir = join(root, '..', 'LeanDesk-data'), source) {
         token: lean.token,
         problem: engineProblem || lean.problem,
       }
-      if (path === '/api/load') return json({ ...status, ...store.load() })
+      if (path === '/api/load') {
+        const data = store.load()
+        trace.prepare()
+        return json({ ...status, ...data })
+      }
       if (arg.workspace !== store.id)
         return json(
           {
@@ -122,7 +126,6 @@ export function makeDesk(dir = join(root, '..', 'LeanDesk-data'), source) {
       if (path === '/api/save')
         return json({ digest: await store.save(arg.base, arg.text) })
       if (path === '/api/restart') {
-        trace.close()
         lean.stop('Restart requested')
         detect()
         return json({ ok: true })

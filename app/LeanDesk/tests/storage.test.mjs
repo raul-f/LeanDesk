@@ -1,3 +1,4 @@
+import { Parser, Trace } from '../trace.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -84,4 +85,71 @@ test('a slow or aborted request cancels only its own LSP id', async (t) => {
   lean.receive({ id: 1, result: 'ok' })
   assert.equal(await live, 'ok')
   assert.equal(lean.pending.size, 0)
+})
+
+test('one shared startup probe, then a separate parse deadline for the latest text', async (t) => {
+  const parser = new Parser(temp(t))
+  let ready,
+    launches = 0
+  parser.launch = () => {
+    launches++
+  }
+  const sent = []
+  parser.send = (s, ms) => {
+    sent.push([s, ms])
+    return s === ''
+      ? new Promise((resolve) => {
+          ready = resolve
+        })
+      : Promise.resolve([])
+  }
+  const startup = parser.warm()
+  const old = parser.parse('old', () => false)
+  const current = parser.parse('current', () => true)
+  assert.equal(launches, 1)
+  assert.deepEqual(sent, [['', 90000]])
+  ready([])
+  await startup
+  await assert.rejects(old, /Superseded/)
+  assert.deepEqual(await current, [])
+  assert.deepEqual(sent, [
+    ['', 90000],
+    ['current', 20000],
+  ])
+})
+test('cached syntax survives restart, proof states are fresh, edits and damaged caches miss', async (t) => {
+  const root = temp(t)
+  writeFileSync(join(root, 'lean-toolchain'), 'test')
+  const text = 'example : True := by trivial'
+  let queries = 0,
+    parses = 0
+  const point = { line: 0, character: 18 }
+  const lean = {
+    root,
+    version: 1,
+    synced: text,
+    child: {},
+    request: async () => ({ goals: ['state ' + ++queries] }),
+  }
+  function session() {
+    const tr = new Trace(lean)
+    tr.parser.parse = async () => {
+      parses++
+      const range = { start: point, end: { line: 0, character: 20 } }
+      return [{ command: range, steps: [range] }]
+    }
+    return tr
+  }
+  const first = await session().at(text, point)
+  const next = await session().at(text, point)
+  assert.equal(parses, 1)
+  assert.notDeepEqual(first.steps[0].goals, next.steps[0].goals)
+  const file = join(root, '.trace-index.json')
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /example|state [12]/)
+  writeFileSync(file, 'broken')
+  await session().at(text, point)
+  assert.equal(parses, 2)
+  lean.synced = text + ' '
+  await session().at(lean.synced, point)
+  assert.equal(parses, 3)
 })

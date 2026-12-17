@@ -1,3 +1,13 @@
+import {
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  unlinkSync,
+  statSync,
+} from 'node:fs'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { sha } from './workspace.mjs'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
@@ -7,7 +17,7 @@ const last = (a) => a[a.length - 1]
 const helper = fileURLToPath(new URL('./TraceIndex.lean', import.meta.url))
 
 // Keep the syntax parser warm. Results are ranges only, never proof states.
-class Parser {
+export class Parser {
   constructor(root) {
     this.root = root
     this.queue = []
@@ -15,6 +25,7 @@ class Parser {
   close(reason = 'Trace parser stopped') {
     const proc = this.proc
     this.proc = null
+    this.ready = null
     if (proc) {
       proc.stdin.end()
       proc.kill()
@@ -23,6 +34,28 @@ class Parser {
       clearTimeout(q.timer)
       q.reject(new Error(reason))
     }
+  }
+  warm() {
+    if (this.ready) return this.ready
+    // The empty request is a readiness probe. No worksheet is sent until
+    // the helper has loaded its imports and initialized its grammar.
+    const started = performance.now()
+    this.launch()
+    const probe = this.send('', 90000, 'Trace startup exceeded 90 seconds.')
+    this.ready = probe
+    probe.then(
+      () => {
+        console.log(
+          'Trace parser ready in ' +
+            Math.round(performance.now() - started) +
+            ' ms',
+        )
+      },
+      (e) => {
+        if (this.ready === probe) this.close(e.message)
+      },
+    )
+    return probe
   }
   launch() {
     const proc = spawn('lean', ['--run', helper], {
@@ -62,13 +95,15 @@ class Parser {
       },
     )
   }
-  parse(text) {
-    if (!this.proc) this.launch()
+  async parse(text, valid) {
+    const startup = this.warm()
+    await startup
+    if (this.ready !== startup || !valid()) throw new Error('Superseded')
+    return this.send(text, 20000, 'Reading the worksheet took over 20 seconds.')
+  }
+  send(text, timeout, reason) {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => this.close('The syntax parser timed out.'),
-        20000,
-      )
+      const timer = setTimeout(() => this.close(reason), timeout)
       this.queue.push({ resolve, reject, timer })
       this.proc.stdin.write(JSON.stringify(text) + '\n')
     })
@@ -95,10 +130,91 @@ function label(lines, { start, end }) {
   return chunk.join('\n')
 }
 
+// Persist only source ranges for one exact document. Always get all proof
+// states from the live Lean server. A cache miss or I/O error is harmless.
+const cacheLimit = 4 * 1024 * 1024
+const indexProtocol = 'ranges-1:' + sha(readFileSync(helper))
+function validRanges(blocks, lines) {
+  const point = (p) =>
+    Number.isSafeInteger(p?.line) &&
+    p.line >= 0 &&
+    p.line < lines.length &&
+    Number.isSafeInteger(p.character) &&
+    p.character >= 0 &&
+    p.character <= lines[p.line].length
+  const range = (r) =>
+    point(r?.start) && point(r.end) && before(r.start, r.end) <= 0
+  return (
+    Array.isArray(blocks) &&
+    blocks.every(
+      (b) =>
+        range(b?.command) &&
+        Array.isArray(b.steps) &&
+        b.steps.length > 0 &&
+        b.steps.every(range),
+    )
+  )
+}
+class Index {
+  constructor(root) {
+    this.file = join(root, '.trace-index.json')
+    this.prefix =
+      indexProtocol +
+      ':' +
+      readFileSync(join(root, 'lean-toolchain'), 'utf8') +
+      ':'
+  }
+  read(key, lines) {
+    try {
+      if (statSync(this.file).size > cacheLimit) return
+      const entry = JSON.parse(readFileSync(this.file, 'utf8'))
+      if (
+        entry.key === key &&
+        entry.checksum === sha(JSON.stringify(entry.blocks)) &&
+        validRanges(entry.blocks, lines)
+      )
+        return entry.blocks
+    } catch {
+      /* The cache is optional. */
+    }
+  }
+  write(key, blocks) {
+    const temp = this.file + '.' + randomUUID() + '.tmp'
+    try {
+      const data = JSON.stringify({
+        key,
+        blocks,
+        checksum: sha(JSON.stringify(blocks)),
+      })
+      if (Buffer.byteLength(data) > cacheLimit) return
+      writeFileSync(temp, data, { flag: 'wx' })
+      renameSync(temp, this.file)
+    } catch {
+      try {
+        unlinkSync(temp)
+      } catch {}
+    }
+  }
+}
+
 export class Trace {
   constructor(lean) {
     this.lean = lean
     this.parser = new Parser(lean.root)
+    this.index = new Index(lean.root)
+  }
+  prepare() {
+    this.parser.warm().catch(() => {})
+  }
+  async ranges(text, lines, version) {
+    const key = sha(this.index.prefix + text)
+    const saved = this.index.read(key, lines)
+    if (saved) return saved
+    const valid = () =>
+      this.lean.version === version && this.lean.synced === text
+    const blocks = await this.parser.parse(text, valid)
+    if (valid()) this.index.write(key, blocks)
+    return blocks
   }
   close() {
     this.parser.close()
@@ -114,12 +230,13 @@ export class Trace {
     }
     guard()
     if (this.cache?.version !== version) {
-      const parsed = this.parser.parse(text)
+      const lines = text.split('\n')
+      const parsed = this.ranges(text, lines, version)
       const cache = {
         version,
         parsed,
         steps: new Map(),
-        lines: text.split('\n'),
+        lines,
       }
       this.cache = cache
       parsed.catch(() => {

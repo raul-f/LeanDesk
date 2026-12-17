@@ -1,12 +1,16 @@
-# Learning Lean · LeanDesk 0.3
+# Learning Lean · LeanDesk 0.3.1
 
 A private, local, single-user Lean worksheet with Folio's Goal and Trace views. Use Node 22 or later and Lean via Elan. The bundled frontend works without a build. The first launch may need to download Lean 4.37.0. Use trusted Lean code only. It runs with your account's permissions. Keep the server on this computer.
+
+## Upgrade from 0.3
+
+Wait for **Saved**, close the tab and stop the old server with Ctrl+C. Extract the new folder **beside** the existing app folder. Both app folders should be next to the same LeanDesk-data directory. In the new folder containing package.json run `npm.cmd start -- --open`. Check the worksheet path printed in the terminal. If you used a custom --data path, reuse it. Skip --import. The bundled UI works immediately. Run `npm.cmd ci --include=dev` in the new folder if using VS Code to work on the source.
 
 ## Upgrade from 0.2 on Windows
 
 1. Wait for **Saved** in 0.2. Download a spare copy, close its tab and press Ctrl+C in the old terminal.
-2. Extract the archive beside the old installation. Keep both directories. In this example they are named `LeanDesk` and `LeanDesk-0.3` under the same parent directory.
-3. Open PowerShell inside `LeanDesk-0.3` where you see `package.json`. The first command installs the TypeScript definitions and other development dependencies for VS Code. The second copies the old worksheet into a fresh workspace and opens it.
+2. Extract the archive beside the old installation. Keep both directories. In this example they are named `LeanDesk` and `LeanDesk-0.3.1` under the same parent directory.
+3. Open PowerShell inside `LeanDesk-0.3.1` where you see `package.json`. The first command installs the TypeScript definitions and other development dependencies for VS Code. The second copies the old worksheet into a fresh workspace and opens it.
 
 ~~~powershell
 npm.cmd ci --include=dev
@@ -59,7 +63,8 @@ These line numbers apply to a fresh example. An imported worksheet keeps its own
 ## Reading Trace
 
 - **Goal** follows the exact cursor position. **Trace** lists the initial goal at `by` and the states after the direct tactics in that proof. The highlighted step is the last one completed at the cursor. Click a row to visit its position. Open **Hypotheses & variables** to inspect the selected context. A simple one-token change between successive single targets is highlighted.
-- The first use starts a local Lean syntax parser, which may take a few seconds. It uses the standard Init grammar. It finds source ranges without running your worksheet again. The running Lean language server supplies each proof state. Editing the proof invalidates the previous steps. The live cursor and the selected card can differ inside a tactic.
+- Opening the worksheet starts the local Trace parser in the background. While it starts, Trace shows the current goal when available. The terminal prints the parser startup time. Startup has a 90-second limit, followed by a separate 20-second limit for reading the worksheet. Use **Retry Trace** after a failure. Restart Lean keeps a working parser warm. To restart both, stop and start the app. It uses the standard Init grammar. It finds source ranges without running your worksheet again. The running Lean language server supplies each proof state. Editing the proof invalidates the previous steps. The live cursor and the selected card can differ inside a tactic.
+- A disposable .trace-index.json file in the data directory holds source positions and hashes for one worksheet version. Reopening unchanged text can skip the wait for the parser. Every new Lean session still queries the language server for the actual goals. You may delete this cache with the app closed.
 - A compound tactic or a focused branch can occupy one row. When a focused branch finishes, the row can point to the start of the next tactic to show the remaining goals. Select inside a nested `by` to see its own steps. For very long proofs the display follows the cursor in a window of up to 80 rows.
 - Incomplete syntax, custom macros and imported tactic grammars can cause missing steps. If in doubt, inspect **Goal**, **Plain text** and **Messages**. A local “No goals” message does not rule out errors or placeholders in the file.
 
