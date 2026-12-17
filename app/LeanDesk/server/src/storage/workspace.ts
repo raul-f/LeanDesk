@@ -15,7 +15,8 @@ import {
 import { join, resolve, relative, isAbsolute, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { app } from '../paths'
-import { worksheet } from '@leandesk/shared'
+import { acquireSaveLock } from './saveLock'
+import { worksheet, type SaveKind } from '@leandesk/shared'
 
 export { app }
 export const sha = (text: string | Buffer) =>
@@ -44,6 +45,7 @@ export function openWorkspace(
   dir: string,
   source?: string,
   replace = renameSync,
+  now = Date.now,
 ) {
   dir = resolve(dir)
   const rel = relative(app, dir)
@@ -89,10 +91,29 @@ export function openWorkspace(
     try {
       const text = read(file)
       return { text, digest: sha(text) }
-    } catch {
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if ((error as { status?: number }).status === 400)
+        throw problem(
+          409,
+          'Workspace.lean contains invalid characters or exceeds the one million character limit.',
+        )
+      const messages: Record<string, string> = {
+        ENOENT:
+          'Workspace.lean is missing. Check the data folder or restore a backup.',
+        EACCES: 'Access denied reading Workspace.lean. Check file permissions.',
+        EISDIR: 'Workspace.lean is a directory. Check the worksheet path.',
+        ERR_ENCODING_INVALID_ENCODED_DATA:
+          'Workspace.lean contains invalid UTF-8. Check its encoding.',
+      }
+      const cause = messages[code === 'EPERM' ? 'EACCES' : (code ?? '')]
+      const detail = code ? ' (' + code + ')' : ''
       throw problem(
         409,
-        'Cannot read Workspace.lean. Check the file before reloading.',
+        cause ??
+          'Cannot read Workspace.lean' +
+            detail +
+            '. Check the file before reloading.',
       )
     }
   }
@@ -107,7 +128,7 @@ export function openWorkspace(
     return read(join(history, name))
   }
   function prune() {
-    // Keep the last 30 saves and up to 30 older half-hour checkpoints.
+    // Keep the last 30 revisions and up to 30 older half-hour checkpoints.
     const seen = new Set()
     for (const name of list().slice(30)) {
       const bucket = Math.floor(Number(name.slice(0, 13)) / 1800000)
@@ -115,41 +136,40 @@ export function openWorkspace(
       else seen.add(bucket)
     }
   }
-  async function save(base: string, text: string) {
+  async function save(base: string, text: string, kind: SaveKind = 'auto') {
     validate(text)
     const temp = file + '.' + randomUUID() + '.tmp'
-    const lock = join(dir, '.saving')
-    let locked = false,
-      revisionMade = false
+    let unlock: (() => void) | undefined
+    let revisionMade = false
     try {
       for (let attempt = 0; ; attempt++) {
         try {
-          if (!locked) {
-            writeFileSync(lock, String(process.pid), { flag: 'wx' })
-            locked = true
-          }
+          unlock ??= acquireSaveLock(dir)
           const current = load()
           if (current.text === text) return current.digest
           if (current.digest !== base)
             throw problem(409, 'The worksheet changed on disk.')
           if (!revisionMade) {
-            const stamp = Math.max(
-              Date.now(),
-              Number(list()[0]?.slice(0, 13) || 0) + 1,
-            )
-            writeFileSync(
-              join(history, stamp + '-' + randomUUID() + '.lean'),
-              current.text,
-              { flag: 'wx', flush: true },
-            )
-            revisionMade = true
+            // Sample automatic history under the save lock. Always persist
+            // the worksheet itself, even when this edit shares a checkpoint.
+            const latest = Number(list()[0]?.slice(0, 13) || 0)
+            const time = now()
+            if (kind !== 'auto' || !latest || time - latest >= 10_000) {
+              const stamp = Math.max(time, latest + 1)
+              writeFileSync(
+                join(history, stamp + '-' + randomUUID() + '.lean'),
+                current.text,
+                { flag: 'wx', flush: true },
+              )
+              revisionMade = true
+            }
           }
           writeFileSync(temp, text, { flush: true })
           if (load().digest !== base)
             throw problem(409, 'The worksheet changed during save.')
           replace(temp, file)
           try {
-            prune()
+            if (revisionMade) prune()
           } catch (e) {
             console.warn('Could not prune history:', String(e))
           }
@@ -165,10 +185,10 @@ export function openWorkspace(
             attempt >= 5 ||
             !['EPERM', 'EACCES', 'EBUSY', 'EEXIST'].includes(e.code)
           ) {
-            if (!locked && e.code === 'EEXIST')
+            if (!unlock && e.code === 'EEXIST')
               throw problem(
                 423,
-                'Workspace busy. Check .saving in the data folder. See README.',
+                'Workspace busy. If this persists, download your draft and stop all servers before recovering .saving. See README.',
               )
             throw e
           }
@@ -179,7 +199,7 @@ export function openWorkspace(
       try {
         unlinkSync(temp)
       } catch {}
-      if (locked) unlinkSync(lock)
+      unlock?.()
     }
   }
   return {

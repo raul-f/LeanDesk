@@ -211,6 +211,15 @@ footer,
 .math i {
   font-family: Book, Georgia, serif;
 }
+.branch {
+  margin-top: 8px;
+  font:
+    0.92rem/1.5 Source,
+    Consolas,
+    monospace;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
 .goal .formula {
   margin-top: 9px;
 }
@@ -621,4 +630,40 @@ button.ui.tool.primary:hover:not(:disabled) {
 #code .find-widget .monaco-inputbox .input::selection {
   background: var(--strong);
   color: var(--ink);
+}
+
+.traceRange {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  border-bottom: 1px solid var(--rule);
+  padding: 8px clamp(12px, 2.1vw, 35px);
+  background: var(--sub);
+  color: var(--soft);
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+.traceRange strong {
+  color: var(--accent);
+}
+#code .monaco-hover {
+  border-radius: 11px;
+  box-shadow: 0 6px 24px #10252022;
+  font:
+    14px/1.55 Interface,
+    Arial,
+    sans-serif;
+}
+#code .monaco-hover .hover-row .hover-contents {
+  padding: 10px 14px;
+}
+#code .monaco-hover .markdown-hover .hover-contents .code,
+#code .monaco-hover .hover-contents code {
+  font-family: Source, Consolas, monospace;
+}
+#code .monaco-hover .hover-contents hr {
+  border-color: var(--rule);
 }

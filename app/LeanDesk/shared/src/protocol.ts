@@ -31,14 +31,30 @@ const position = point.extend({ token: z.string() }).strict()
 const traceRow = point.extend({ source: z.string(), lineStart: index, goals })
 const revision = z.object({ name: z.string(), time: index, bytes: index })
 
+const saveKind = z.enum(['auto', 'manual', 'restore'])
+export type SaveKind = z.infer<typeof saveKind>
+export const hoverInfo = z
+  .object({
+    contents: z.object({
+      kind: z.enum(['plaintext', 'markdown']),
+      value: z.string(),
+    }),
+    range: range.optional(),
+  })
+  .nullable()
 export const requests = {
   load: empty,
   status: empty,
   restart: empty,
   history: empty,
   revision: z.strictObject({ name: z.string() }),
-  save: z.strictObject({ base: z.string(), text: worksheet }),
+  save: z.strictObject({
+    base: z.string(),
+    text: worksheet,
+    kind: saveKind.optional(),
+  }),
   sync: z.strictObject({ text: worksheet }),
+  hover: position,
   goal: position,
   trace: position,
   diagnostics: z.strictObject({ token: z.string() }),
@@ -52,6 +68,7 @@ export const responses = {
   revision: z.object({ text: worksheet }),
   save: z.object({ digest: z.string() }),
   sync: z.object({ token: z.string(), generation: index, engine: z.string() }),
+  hover: hoverInfo,
   goal: z.object({ goals }),
   diagnostics: z.object({ messages: z.array(message) }),
   trace: z.object({

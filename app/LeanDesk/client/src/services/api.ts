@@ -23,19 +23,42 @@ export async function api<K extends Route>(
           ? 65000
           : 6500,
   )
-  const r = await fetch('/api/' + name, {
-    method: 'POST',
-    body: JSON.stringify({ workspace, ...body }),
-    headers: { 'Content-Type': 'application/json', 'X-Lean-Desk': '1' },
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  })
-  const v = await r.json()
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
+  let r: Response, v
+  try {
+    r = await fetch('/api/' + name, {
+      method: 'POST',
+      body: JSON.stringify({ workspace, ...body }),
+      headers: { 'Content-Type': 'application/json', 'X-Lean-Desk': '1' },
+      signal: requestSignal,
+    })
+    v = await r.json()
+  } catch (error) {
+    if (
+      requestSignal.aborted &&
+      requestSignal.reason === timeout.reason &&
+      timeout.aborted
+    ) {
+      const message: Partial<Record<Route, string>> = {
+        save: 'Save timed out. The server may still be writing your worksheet.',
+        load: 'Opening the worksheet timed out. Check the terminal and reload.',
+        diagnostics: 'Checking the worksheet timed out. Try Restart Lean.',
+        trace: 'Trace timed out. Retry Trace or use Goal.',
+        goal: 'The goal query timed out. Move the cursor or retry.',
+        sync: 'Lean did not respond in time. Try Restart Lean.',
+      }
+      throw new Error(
+        message[name] ?? 'Local server timed out. Check the terminal.',
+      )
+    }
+    throw error
+  }
   if (!r.ok) {
     if (r.status === 409) throw new Conflict(v.error)
     if (r.status === 412) throw new Superseded(v.error)
     throw new Error(v.error)
   }
   const data = parseResponse(name, v)
-  if (name === 'load' && 'workspace' in data) workspace = data.workspace
+  if (name === 'load' && data && 'workspace' in data) workspace = data.workspace
   return data
 }

@@ -62,8 +62,8 @@ export function routes(
     },
     history: () => store.history(),
     revision: ({ name }) => ({ text: store.revision(name) }),
-    async save({ base, text }) {
-      return { digest: await store.save(base, text) }
+    async save({ base, text, kind }) {
+      return { digest: await store.save(base, text, kind) }
     },
     restart() {
       lean.stop('Restart requested')
@@ -73,6 +73,7 @@ export function routes(
     async sync({ text }, signal) {
       return { ...(await lean.sync(text, signal)), engine }
     },
+    hover: (arg, signal) => lean.hover(arg.token, cursor(arg).point, signal),
     goal: (arg, signal) => lean.goal(arg.token, cursor(arg).point, signal),
     diagnostics: ({ token }, signal) => lean.diagnostics(token, signal),
     async trace(arg, signal) {
@@ -90,7 +91,7 @@ export function routes(
     const parsed = requests[name].safeParse(body)
     if (!parsed.success) throw problem(400, 'Invalid request for ' + name)
     const arg = parsed.data as Input<K>
-    if (name === 'goal' || name === 'diagnostics' || name === 'trace') {
+    if ('token' in arg) {
       if (!lean.child) throw problem(503, 'Lean disconnected. Reconnecting…')
     }
     try {
@@ -104,7 +105,7 @@ export function routes(
       )
         throw problem(412, 'Superseded')
       if ('status' in e) throw e
-      if (['goal', 'diagnostics', 'trace', 'sync'].includes(name))
+      if ('token' in arg || name === 'sync')
         throw problem(503, engineProblem || e.message)
       throw e
     }

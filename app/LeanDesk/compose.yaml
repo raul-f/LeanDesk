@@ -1,0 +1,22 @@
+services:
+  leandesk:
+    build:
+      context: .
+      target: runtime
+    init: true
+    user: "${LEANDESK_DOCKER_USER:-1000:1000}"
+    stop_grace_period: 25s
+    environment:
+      LEANDESK_PORT: "${LEANDESK_PORT:-8765}"
+    ports:
+      - "127.0.0.1:${LEANDESK_PORT:-8765}:${LEANDESK_PORT:-8765}"
+    volumes:
+      - type: bind
+        source: "${LEANDESK_DOCKER_DATA:-../LeanDesk-data}"
+        target: /data
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true

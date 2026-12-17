@@ -1,6 +1,6 @@
 import { WorkspaceProcesses } from './processes'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import type { Msg, Point } from '@leandesk/shared'
+import { hoverInfo, type Msg, type Point } from '@leandesk/shared'
 
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -92,15 +92,26 @@ export class Lean {
       const cancel = (reason: Error) => {
         if (!this.pending.has(id)) return
         cleanup()
-        this.send({ method: '$/cancelRequest', params: { id } })
         reject(reason)
+        // Local cancellation is final even if the transport has closed.
+        try {
+          this.send({ method: '$/cancelRequest', params: { id } })
+        } catch {
+          // Process exit and stream errors are handled separately.
+        }
       }
       const abort = () => cancel(new Error('Superseded'))
       const timer = setTimeout(
         () =>
           cancel(
             Object.assign(
-              new Error('Lean request timed out. Move the cursor or retry.'),
+              new Error(
+                method === 'textDocument/waitForDiagnostics'
+                  ? 'Lean did not finish checking the file within five minutes. Try Restart Lean.'
+                  : method === 'initialize'
+                    ? 'Lean startup timed out. Check the terminal and retry.'
+                    : 'Lean request timed out. Move the cursor or retry.',
+              ),
               { status: 504 },
             ),
           ),
@@ -119,7 +130,12 @@ export class Lean {
         },
       })
       signal?.addEventListener('abort', abort, { once: true })
-      this.send({ id, method, params })
+      try {
+        this.send({ id, method, params })
+      } catch (error) {
+        cleanup()
+        reject(error)
+      }
     })
   }
   receive(m: Packet) {
@@ -211,7 +227,10 @@ export class Lean {
       processId: process.pid,
       rootUri,
       capabilities: {
-        textDocument: { publishDiagnostics: { versionSupport: true } },
+        textDocument: {
+          publishDiagnostics: { versionSupport: true },
+          hover: { contentFormat: ['markdown', 'plaintext'] },
+        },
       },
       workspaceFolders: [{ name: 'LeanDesk', uri: rootUri }],
     })
@@ -251,6 +270,17 @@ export class Lean {
     }
     if (!this.token) throw new Error('Superseded')
     return { token: this.token, generation: this.generation }
+  }
+  async hover(token: string, position: Point, signal: AbortSignal) {
+    this.assertCurrent(token)
+    const result = await this.request<unknown>(
+      'textDocument/hover',
+      { textDocument: { uri: this.uri }, position },
+      signal,
+      5000,
+    )
+    this.assertCurrent(token)
+    return hoverInfo.parse(result)
   }
   async goal(token: string, position: Point, signal: AbortSignal) {
     this.assertCurrent(token)

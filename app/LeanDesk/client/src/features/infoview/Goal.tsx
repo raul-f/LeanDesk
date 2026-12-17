@@ -1,3 +1,4 @@
+import { splitGoal } from './goalText'
 import { I } from '../../components/art'
 import type { Step } from '../../services/session'
 export function Goal({
@@ -27,9 +28,8 @@ export function Goal({
   return (
     <>
       {goals.map((text, i) => {
-        const split = text.match(/^([\s\S]*?)(?:^|\n)⊢ ([\s\S]*)$/)
-        if (!split || split[1].includes('⊢')) return <pre key={i}>{text}</pre>
-        const [, local, target] = split
+        const { branch, ctx: local, target } = splitGoal(text)
+        if (target === null) return <pre key={i}>{text}</pre>
         return (
           <section key={i} className="proof">
             <div className="goal">
@@ -39,6 +39,7 @@ export function Goal({
                   {i + 1} of {goals.length}
                 </small>
               </div>
+              {branch && <div className="branch">{branch}</div>}
               <div className="formula">
                 <span className="turn">⊢</span>
                 {target}

@@ -80,8 +80,12 @@ export function App() {
       'Goals at the cursor',
       v.step.goals === null
         ? 'Outside tactic proof'
-        : v.step.goals.join('\n\n') || 'No goals',
-      v.checking ? 'Messages · ' + v.checking : 'Messages',
+        : v.step.goals.join('\n\n') || 'No goals.',
+      v.checking
+        ? 'Messages\n' + v.checking
+        : v.messages.length
+          ? 'Messages'
+          : 'Messages\nNo errors, warnings or informational messages.',
       ...v.messages.map(
         (m) =>
           (['', 'Error', 'Warning', 'Info', 'Hint'][m.severity] || 'Message') +
@@ -263,6 +267,21 @@ export function App() {
                 </button>
               </div>
             </div>
+            {layout === 'Trace' &&
+              ready &&
+              trace.data &&
+              trace.data.total > trace.data.steps.length && (
+                <div className="traceRange">
+                  <strong>
+                    Step {trace.data.start + trace.data.active + 1} of{' '}
+                    {trace.data.total}
+                  </strong>
+                  <span>
+                    Showing {trace.data.start + 1}–
+                    {trace.data.start + trace.data.steps.length}
+                  </span>
+                </div>
+              )}
             <div className="scroll">
               <div className="state" aria-busy={pending}>
                 {layout === 'Trace' && !fatal && ready ? (
@@ -312,11 +331,11 @@ export function App() {
               <button
                 className="ui tool"
                 disabled={!ready || pending}
-                title="Copy the worksheet, goals and diagnostics to the clipboard"
+                title="Copy the worksheet, cursor position, goals and messages for ChatGPT"
                 onClick={copy}
               >
                 <I n="copy" />
-                Copy for ChatGPT
+                Copy
               </button>
               <small>
                 {ready && shown ? (
@@ -363,20 +382,26 @@ export function App() {
               step to inspect it. Plain text shows Lean’s original goal strings.
             </p>
             <p>
-              Edits save automatically. Ctrl+S saves immediately. Download keeps
-              a separate copy. History groups nearby saves into five-minute
-              intervals. Choose All saves to inspect individual copies. Only
-              open code you trust. Lean runs locally with your account’s
-              permissions.
+              Disk autosave waits 1.5 seconds. Automatic history keeps at most
+              one revision every 10 seconds. Ctrl+S saves immediately and keeps
+              the previous disk copy when the text changes. Choose All saves in
+              History to see every retained revision. Only open code you trust.
+              Lean runs locally with your account’s permissions.
             </p>
             <p>
               Try <code>\forall</code>, <code>\r</code> or <code>\_1</code>{' '}
-              followed by Tab. Use Ctrl+F to search.
+              followed by Tab. Use Ctrl+F to search. Hover over a name to see
+              its type and any documentation from Lean.
+            </p>
+            <p>
+              Ctrl+/ toggles line comments. Ctrl+K, Ctrl+C adds them and Ctrl+K,
+              Ctrl+U removes them. Shift+Alt+A toggles a block comment around
+              the selection. Ctrl+Z undoes either change.
             </p>
             <p>
               “No goals” applies at the cursor. Check all messages and look for
-              placeholders. Copy for ChatGPT copies the entire file, goals and
-              messages to your clipboard. Nothing is sent.
+              placeholders. Copy puts the entire file, goals and messages to
+              your clipboard. Nothing is sent.
             </p>
           </>
         )}

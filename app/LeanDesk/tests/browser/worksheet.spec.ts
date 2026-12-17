@@ -60,7 +60,7 @@ const test = base.extend<{ desk: { file: string; url: string } }>({
   },
 })
 async function edit(page: Page, source: string) {
-  await page.locator('.view-lines').click({ position: { x: 110, y: 62 } })
+  await page.getByRole('textbox', { name: 'Lean worksheet' }).focus()
   await page.keyboard.press('Control+a')
   await page.keyboard.insertText(source)
 }
@@ -208,6 +208,7 @@ test('History groups rapid saves, previews individual versions and cancels resto
 }) => {
   for (const source of ['-- first', '-- second', '-- third']) {
     await edit(page, source)
+    await page.keyboard.press('Control+s')
     await expect.poll(() => readFileSync(desk.file, 'utf8')).toBe(source)
   }
   await page.getByRole('button', { name: 'History' }).click()
@@ -269,4 +270,287 @@ test('Folio search finds both rewrites and keeps replace available', async ({
   await expect(find.locator('.replace-part')).toBeVisible()
   await page.keyboard.press('Escape')
   expect(readFileSync(desk.file, 'utf8')).toBe(original)
+})
+
+test('hover reads a local hypothesis and library documentation from Lean', async ({
+  page,
+  desk,
+}) => {
+  const hover = page.locator('.monaco-hover:visible')
+  await page
+    .locator('.view-line')
+    .nth(6)
+    .getByText('h', { exact: true })
+    .hover()
+  await expect(hover).toContainText('h₁ : a = b')
+  await page.getByRole('button', { name: 'Light', exact: true }).click()
+  await edit(page, '#check List.map')
+  await expect(page.getByText('0 errors · 0 warnings')).toBeVisible()
+  await page
+    .locator('.view-line')
+    .first()
+    .getByText('.map', { exact: true })
+    .hover()
+  await expect(hover).toContainText('List.map')
+  await expect(hover).toContainText('Applies a function')
+  await expect
+    .poll(() => readFileSync(desk.file, 'utf8'))
+    .toBe('#check List.map')
+})
+
+test('comment toggles preserve indentation, selection and undo', async ({
+  page,
+  desk,
+}) => {
+  const code = page.locator('.view-line')
+  const line = async (n: number) =>
+    (await code.nth(n).textContent())?.replaceAll('\u00a0', ' ')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Shift+End')
+  await page.keyboard.press('Alt+Shift+a')
+  await expect.poll(() => line(6)).toBe('  /- rw [h₁] -/')
+  await page.keyboard.press('Alt+Shift+a')
+  await expect.poll(() => line(6)).toBe('  rw [h₁]')
+  await page.keyboard.press('Shift+ArrowDown')
+  await page.keyboard.press('Control+/')
+  await expect.poll(() => line(6)).toBe('  -- rw [h₁]')
+  await expect.poll(() => line(7)).toBe('  -- rw [h₂]')
+  await page.keyboard.press('Control+/')
+  await expect.poll(() => line(7)).toBe('  rw [h₂]')
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => line(7)).toBe('  -- rw [h₂]')
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => line(6)).toBe('  rw [h₁]')
+  await page.keyboard.press('Control+s')
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  expect(readFileSync(desk.file, 'utf8')).toBe(original)
+})
+
+test('Copy distinguishes pending file checks from a clean worksheet', async ({
+  page,
+  desk,
+}) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
+    origin: new URL(desk.url).origin,
+  })
+  const gate = Promise.withResolvers<void>()
+  const copy = page.getByRole('button', { name: 'Copy', exact: true })
+  // Windows can return CRLF even when writeText received LF. Keep all
+  // other whitespace significant, including the blank line between sections.
+  const clipboard = async () =>
+    (await page.evaluate(() => navigator.clipboard.readText())).replace(
+      /\r\n/g,
+      '\n',
+    )
+  await page.route(
+    '**/api/diagnostics',
+    async (route) => {
+      await gate.promise
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  try {
+    await edit(page, 'example : True := by trivial')
+    await expect(page.getByText('No goals at this position')).toBeVisible()
+    await copy.click()
+    await expect.poll(clipboard).toContain('Messages\nChecking file…')
+  } finally {
+    gate.resolve()
+  }
+  await expect(page.getByText('0 errors · 0 warnings')).toBeVisible()
+  await copy.click()
+  await expect
+    .poll(clipboard)
+    .toContain(
+      'No goals.\n\nMessages\nNo errors, warnings or informational messages.',
+    )
+  await edit(page, '#check Nat')
+  await expect(page.getByText('0 errors · 0 warnings')).toBeVisible()
+  await copy.click()
+  await expect.poll(clipboard).toContain('Info · Line 1')
+  expect(await clipboard()).not.toContain(
+    'No errors, warnings or informational messages.',
+  )
+})
+
+test('Trace slides its 80-step window and keeps the current range visible', async ({
+  page,
+  desk,
+}) => {
+  const source = readFileSync('tests/examples/14-Window.lean', 'utf8').replace(
+    /\r/g,
+    '',
+  )
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
+    origin: new URL(desk.url).origin,
+  })
+  await page.evaluate((text) => navigator.clipboard.writeText(text), source)
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Control+v')
+  await expect.poll(() => readFileSync(desk.file, 'utf8')).toBe(source)
+  await page.keyboard.press('Control+f')
+  await page.keyboard.insertText(':= by')
+  await expect(page.locator('.matchesCount')).toContainText('of 1')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('End')
+  await page.getByRole('button', { name: 'Trace', exact: true }).click()
+  const steps = page
+    .getByRole('list', { name: 'Proof steps' })
+    .getByRole('button')
+  const range = page.locator('.traceRange')
+  await expect(steps).toHaveCount(80)
+  await expect(range).toContainText('Step 1 of 84')
+  await expect(range).toContainText('Showing 1–80')
+  await steps.last().click()
+  await expect(range).toContainText('Step 80 of 84')
+  await expect(range).toContainText('Showing 5–84')
+  await expect(range).toBeInViewport()
+  await expect(steps).toHaveCount(80)
+  await expect(steps.nth(75)).toHaveAttribute('aria-current', 'step')
+})
+
+test('drafts are immediate and each edit resets the disk save timer', async ({
+  page,
+  desk,
+}) => {
+  const synced = page.waitForRequest('**/api/sync')
+  const saved = page.waitForRequest('**/api/save')
+  await page.keyboard.press('Control+a')
+  await page.keyboard.insertText('-- first')
+  await synced
+  const lastEdit = await page.evaluate(() => performance.now())
+  await page.keyboard.insertText(' edit')
+  const drafts = await page.evaluate(() =>
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith('desk.draft.'))
+      .map((k) => JSON.parse(localStorage.getItem(k)!).text),
+  )
+  expect(drafts).toContain('-- first edit')
+  expect(readFileSync(desk.file, 'utf8')).toBe(original)
+  expect((await saved).postDataJSON()).toMatchObject({
+    kind: 'auto',
+    text: '-- first edit',
+  })
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  expect(readFileSync(desk.file, 'utf8')).toBe('-- first edit')
+  // Check the lower bound only. Slow machines can legitimately save later.
+  const sent = await page.evaluate(
+    () =>
+      performance.getEntriesByName(new URL('/api/save', location.href).href)[0]
+        .startTime,
+  )
+  expect(sent - lastEdit).toBeGreaterThanOrEqual(1490)
+})
+
+test('line comments work when slash uses a non-US keyboard key', async ({
+  page,
+  desk,
+}) => {
+  const code = page.locator('.view-line')
+  const line = async () =>
+    (await code.nth(6).textContent())?.replaceAll('\u00a0', ' ')
+  const keyboard = await page.context().newCDPSession(page)
+  // The Brazilian ABNT2 layout can report slash on IntlRo, with a
+  // different virtual key from the US Slash key. Other layouts require Shift.
+  for (const [physical, virtual, modifiers] of [
+    ['IntlRo', 193, 2],
+    ['Digit7', 55, 10],
+  ] as const) {
+    const press = async () => {
+      const event = {
+        key: '/',
+        code: physical,
+        windowsVirtualKeyCode: virtual,
+        modifiers,
+      }
+      await keyboard.send('Input.dispatchKeyEvent', {
+        type: 'rawKeyDown',
+        ...event,
+      })
+      await keyboard.send('Input.dispatchKeyEvent', { type: 'keyUp', ...event })
+    }
+    await press()
+    await expect.poll(line, { timeout: 2000 }).toBe('  -- rw [h₁]')
+    await press()
+    await expect.poll(line, { timeout: 2000 }).toBe('  rw [h₁]')
+  }
+  await keyboard.detach()
+  // The built-in letter-key chords remain available as a fallback.
+  await page.keyboard.press('Control+k')
+  await page.keyboard.press('Control+c')
+  await expect.poll(line).toBe('  -- rw [h₁]')
+  await page.keyboard.press('Control+k')
+  await page.keyboard.press('Control+u')
+  await expect.poll(line).toBe('  rw [h₁]')
+  await page.keyboard.press('Control+s')
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  expect(readFileSync(desk.file, 'utf8')).toBe(original)
+})
+
+test('Unicode input preserves literal escapes while comments and Lean code expand', async ({
+  page,
+  desk,
+}) => {
+  const replaceAndSave = async (
+    start: string,
+    keys: string,
+    finish: string,
+    expected: string,
+  ) => {
+    await edit(page, start)
+    await page.keyboard.type(keys)
+    await page.keyboard.press(finish)
+    await page.keyboard.press('Control+s')
+    await expect
+      .poll(() => readFileSync(desk.file, 'utf8'), { timeout: 5000 })
+      .toBe(expected)
+  }
+  await replaceAndSave('#eval "a', '\\t', 'Space', '#eval "a\\t ')
+  await replaceAndSave("#check '", '\\r', 'Space', "#check '\\r ")
+  await replaceAndSave('-- "', '\\r', 'Space', '-- "→ ')
+  await replaceAndSave('example : Nat ', '\\r', 'Tab', 'example : Nat →')
+})
+
+test('case names label goals while plain text preserves the original branches', async ({
+  page,
+  desk,
+}) => {
+  const source = readFileSync(
+    'tests/examples/12-Induction.lean',
+    'utf8',
+  ).replace(/\r/g, '')
+  await page
+    .context()
+    .grantPermissions(['clipboard-read', 'clipboard-write'], {
+      origin: new URL(desk.url).origin,
+    })
+  await page.evaluate((text) => navigator.clipboard.writeText(text), source)
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Control+v')
+  await page.keyboard.press('Control+f')
+  await page.keyboard.insertText('induction n')
+  await expect(page.locator('.matchesCount')).toContainText('of 1')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('End')
+  const state = page.locator('.viewer .state')
+  await expect(state.locator('.goal .branch')).toHaveText([
+    'case zero',
+    'case succ',
+  ])
+  await expect(state.locator('.ctx').filter({ hasText: /case / })).toHaveCount(
+    0,
+  )
+  await expect(state.locator('.ctx')).toContainText(' : Nat')
+  await page.getByRole('button', { name: 'Plain text' }).click()
+  await expect(state.locator('pre')).toContainText('case zero')
+  await expect(state.locator('pre')).toContainText('case succ')
+  await page.getByRole('button', { name: 'Plain text' }).click()
+  await page.getByRole('button', { name: 'Trace', exact: true }).click()
+  await expect(state.locator('[aria-current=step]')).toContainText('case succ')
+  await state.locator('summary').click()
+  await expect(state.locator('details .ctx')).toContainText(' : Nat')
+  await expect(state.locator('details .ctx')).not.toContainText('case succ')
+  await expect(state.locator('details .branch')).toHaveText('case succ')
+  await expect.poll(() => readFileSync(desk.file, 'utf8')).toBe(source)
 })

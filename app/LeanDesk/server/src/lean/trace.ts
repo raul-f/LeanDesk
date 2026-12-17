@@ -126,7 +126,14 @@ export class Parser {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.close(reason), timeout)
       this.queue.push({ resolve, reject, timer })
-      this.proc!.stdin.write(JSON.stringify(text) + '\n')
+      try {
+        this.proc!.stdin.write(JSON.stringify(text) + '\n')
+      } catch (error) {
+        // A broken FIFO stream cannot safely match later replies to requests.
+        this.close(
+          error instanceof Error ? error.message : 'Trace disconnected.',
+        )
+      }
     })
   }
 }

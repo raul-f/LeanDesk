@@ -5,6 +5,14 @@ describe('shared HTTP contract', () => {
   it('has a reply schema for every endpoint', () => {
     expect(Object.keys(requests).sort()).toEqual(Object.keys(responses).sort())
   })
+  it('allows absent hover results and validates Lean markup', () => {
+    expect(parseResponse('hover', null)).toBeNull()
+    const contents = { kind: 'markdown', value: 'α : Type' }
+    expect(parseResponse('hover', { contents })).toEqual({ contents })
+    expect(() =>
+      parseResponse('hover', { contents: { kind: 'html', value: '<hr>' } }),
+    ).toThrow()
+  })
   it('keeps outside-proof and closed-goal responses distinct', () => {
     expect(parseResponse('goal', { goals: null }).goals).toBeNull()
     expect(parseResponse('goal', { goals: [] }).goals).toEqual([])
@@ -22,6 +30,7 @@ describe('shared HTTP contract', () => {
   it('requires a base for writes and rejects extraneous paths', () => {
     for (const payload of [
       { text: 'bad' },
+      { base: 'id', text: 'ok', kind: 'overwrite' },
       { base: 'id', text: 'ok', path: 'other.lean' },
     ])
       expect(requests.save.safeParse(payload).success).toBe(false)

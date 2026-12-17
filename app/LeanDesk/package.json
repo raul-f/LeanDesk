@@ -1,6 +1,6 @@
 {
   "name": "leandesk",
-  "version": "0.4.2",
+  "version": "0.5.4",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -19,6 +19,8 @@
     "test": "npm run test:unit && npm run test:lean",
     "test:unit": "vitest run tests/unit",
     "test:lean": "node --import tsx --test tests/server.test.mjs tests/storage.test.mjs",
+    "test:examples": "node --import tsx --test tests/examples/examples.test.mjs",
+    "test:docker": "node --test tests/docker.test.mjs",
     "test:browser": "playwright test"
   },
   "devDependencies": {

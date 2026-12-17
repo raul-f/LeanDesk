@@ -1,3 +1,4 @@
+import { request } from 'node:http'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -51,6 +52,25 @@ test('live worksheet', async (t) => {
     assert.equal(r.status, expect, JSON.stringify(v))
     return v
   }
+  await t.test(
+    'rejects a foreign Host even without an Origin header',
+    async () => {
+      // Set Host directly. A browser or fetch can replace it with the URL host.
+      const status = await new Promise((resolve, reject) => {
+        request(
+          url + '/',
+          { headers: { Host: 'example.org:' + server.address().port } },
+          (res) => {
+            res.resume()
+            resolve(res.statusCode)
+          },
+        )
+          .on('error', reject)
+          .end()
+      })
+      assert.equal(status, 403)
+    },
+  )
   const opened = await post('load')
   workspace = opened.workspace
   let base = opened.digest
@@ -113,6 +133,25 @@ test('live worksheet', async (t) => {
         ),
       )
       assert.equal(readFileSync(f, 'utf8'), original)
+    },
+  )
+  await t.test(
+    'Lean supplies local types and documentation for the synchronized document',
+    async () => {
+      await state(6, 9)
+      const pos = { token, line: 6, character: 6 }
+      assert.match((await post('hover', pos)).contents.value, /h₁ : a = b/)
+      assert.equal(await post('hover', { token, line: 0, character: 2 }), null)
+      await post('hover', { ...pos, character: 1000 }, 400)
+      const current = await post('sync', { text: '#check List.map' })
+      await post('hover', pos, 412)
+      const info = await post('hover', {
+        token: current.token,
+        line: 0,
+        character: 13,
+      })
+      assert.match(info.contents.value, /List\.map/)
+      assert.match(info.contents.value, /Applies a function/)
     },
   )
   await t.test('direct CLI and actual intermediate goals', async () => {

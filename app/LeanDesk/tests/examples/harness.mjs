@@ -3,32 +3,15 @@ import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { makeDesk } from '../../server/src/index.ts'
 
 export async function withDesk(run) {
+  const { makeDesk } = await import('../../server/src/index.ts')
   const dir = await mkdtemp(join(tmpdir(), 'LeanDesk tests α '))
   const { server, shutdown } = makeDesk(dir)
   try {
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
-    const url = 'http://127.0.0.1:' + server.address().port + '/api/'
-    let workspace
-    async function post(route, body = {}, status = 200) {
-      const res = await fetch(url + route, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Lean-Desk': '1' },
-        body: JSON.stringify({ workspace, ...body }),
-        signal: AbortSignal.timeout(320000),
-      })
-      const data = await res.json()
-      assert.equal(
-        res.status,
-        status,
-        route + ' returned ' + JSON.stringify(data).slice(0, 300),
-      )
-      return data
-    }
-    workspace = (await post('load')).workspace
+    const { post } = await connect(server.address().port)
     await run(post)
   } finally {
     await shutdown()
@@ -53,4 +36,35 @@ export function point(text, fragment) {
   )
   const prefix = text.slice(0, start + fragment.length).split('\n')
   return { line: prefix.length - 1, character: prefix.at(-1).length }
+}
+
+export async function connect(
+  port,
+  { close = false, loadTimeout = 320000 } = {},
+) {
+  const url = 'http://127.0.0.1:' + port + '/api/'
+  let workspace
+  async function post(route, body = {}, status = 200) {
+    const res = await fetch(url + route, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Lean-Desk': '1',
+        Origin: new URL(url).origin,
+        ...(close ? { Connection: 'close' } : {}),
+      },
+      body: JSON.stringify({ workspace, ...body }),
+      signal: AbortSignal.timeout(route === 'load' ? loadTimeout : 320000),
+    })
+    const data = await res.json()
+    assert.equal(
+      res.status,
+      status,
+      route + ' returned ' + JSON.stringify(data).slice(0, 300),
+    )
+    return data
+  }
+  const opening = await post('load')
+  workspace = opening.workspace
+  return { post, opening }
 }

@@ -131,7 +131,12 @@ export async function launch(dev?: (server: Server) => Promise<Frontend>) {
     if (!v || v.startsWith('--')) throw Error('Missing value for ' + name)
     return v
   }
-  const port = Number(option('--port') || 8765)
+  // The Docker bridge forwards to the container interface. Only Compose
+  // publishes a host port. Native launches and Vite stay on loopback.
+  const container = !dev && process.env.LEANDESK_CONTAINER === '1'
+  const port = Number(
+    option('--port') || (container && process.env.LEANDESK_PORT) || 8765,
+  )
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw Error('Invalid port')
   let frontend: Frontend
@@ -151,14 +156,16 @@ export async function launch(dev?: (server: Server) => Promise<Frontend>) {
     )
     process.exitCode = 1
   })
-  server.listen(port, '127.0.0.1', () => {
+  server.listen(port, container ? '0.0.0.0' : '127.0.0.1', () => {
     const url = 'http://127.0.0.1:' + port + '/'
     console.log(
       'Learning Lean  |  ' +
         url +
         '\nEditing ' +
         file +
-        '\nKeep this window open. Press Ctrl+C to stop.',
+        (container
+          ? '\nUse docker compose down to stop a detached server.'
+          : '\nKeep this window open. Press Ctrl+C to stop.'),
     )
     if (process.argv.includes('--open') && process.platform === 'win32') {
       const child = spawn(

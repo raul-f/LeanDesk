@@ -1,5 +1,6 @@
 import { create, mark } from '../features/editor/editor'
-import type { Point, Msg, Output } from '@leandesk/shared'
+import { attachHover } from '../features/editor/hover'
+import type { Point, Msg, Output, SaveKind } from '@leandesk/shared'
 import { api, Conflict, Superseded } from './api'
 export type Step = Point & { token: string; goals: string[] | null }
 export type View = {
@@ -110,7 +111,11 @@ export function start(
       })
     }
   }
-  const ed = create(el, disk, () => void save())
+  const autosaveDelay = 1500
+  let editedAt = 0
+  let nextSave: SaveKind = 'auto'
+  const ed = create(el, disk, () => void save('manual'))
+  attachHover(ed, () => ({ token, signal: documentRequest.signal }))
   const pos = (): Point => {
     const p = ed.getPosition()!
     return { line: p.lineNumber - 1, character: p.column - 1 }
@@ -134,15 +139,18 @@ export function start(
     if (!disposed && !view.conflict) saveTimer = window.setTimeout(save, delay)
   }
   // Serialize writes. An acknowledged save may already be behind the editor.
-  async function save() {
-    if (saving || view.conflict) return
+  async function save(kind: SaveKind = 'auto') {
+    if (kind !== 'auto') nextSave = kind
+    if (saving || view.conflict || disposed) return
+    const intent = nextSave
+    nextSave = 'auto'
     clearTimeout(saveTimer)
     const text = ed.getValue()
     saving = true
     try {
       if (text !== disk) {
         emit({ saved: 'Saving…' })
-        const r = await api('save', { text, base })
+        const r = await api('save', { text, base, kind: intent })
         if (disposed) return
         disk = text
         base = r.digest
@@ -157,6 +165,7 @@ export function start(
       }
       retry = 0
       if (ed.getValue() === disk) {
+        nextSave = 'auto'
         stash()
         emit({
           saved: 'Saved',
@@ -167,11 +176,16 @@ export function start(
         })
       } else {
         stash(ed.getValue())
-        planSave(30)
+        planSave(
+          nextSave === 'auto'
+            ? Math.max(0, autosaveDelay - (performance.now() - editedAt))
+            : 0,
+        )
       }
     } catch (e) {
       if (e instanceof Conflict) conflict(e)
       else {
+        if (intent !== 'auto') nextSave = intent
         emit({ saved: 'Unsaved', storageError: explain(e) + ' Retrying save.' })
         planSave(Math.min(10000, 800 * 2 ** retry++))
       }
@@ -283,7 +297,8 @@ export function start(
   ed.onDidChangeModelContent(() => {
     stash(ed.getValue())
     emit({ dirty: true, saved: view.conflict ? 'Saving paused' : 'Unsaved' })
-    planSave(350)
+    editedAt = performance.now()
+    planSave(autosaveDelay)
     sync(175)
   })
   ed.onDidChangeCursorPosition(() => {
@@ -356,7 +371,7 @@ export function start(
         { range: ed.getModel()!.getFullModelRange(), text },
       ])
       ed.pushUndoStop()
-      void save()
+      void save('restore')
       return true
     },
     restart: async () => {

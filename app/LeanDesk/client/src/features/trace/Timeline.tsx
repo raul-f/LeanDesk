@@ -1,3 +1,4 @@
+import { splitGoal } from '../infoview/goalText'
 import { useEffect, useState, useRef } from 'react'
 import { api } from '../../services/api'
 import type { Step } from '../../services/session'
@@ -11,12 +12,6 @@ type Props = {
   plain: boolean
   jump: (p: Point) => void
   issues: boolean
-}
-function split(s: string) {
-  const i = s.lastIndexOf('\n⊢ ')
-  if (i >= 0) return { target: s.slice(i + 3), ctx: s.slice(0, i) }
-  if (s.startsWith('⊢ ')) return { target: s.slice(2), ctx: '' }
-  return { target: null, ctx: s }
 }
 // Highlight a single changed token only. Never reinterpret the mathematical text.
 function change(now: string, prev?: string | null) {
@@ -108,9 +103,10 @@ export function Timeline({ trace, plain, jump, issues, fallback }: Props) {
         syntax is incomplete, check Messages or use Goal.
       </p>
     )
-  const contexts =
-    data.steps[data.active].goals?.map((g) => split(g).ctx).filter(Boolean) ??
-    []
+  const selectedGoals = data.steps[data.active].goals ?? []
+  const contexts = selectedGoals
+    .map(splitGoal)
+    .filter((g) => g.ctx && g.target !== null)
   return (
     <div className={styles.timeline}>
       {issues && (
@@ -119,18 +115,12 @@ export function Timeline({ trace, plain, jump, issues, fallback }: Props) {
           the trace.
         </p>
       )}
-      {data.total > data.steps.length && (
-        <p className="muted">
-          Steps {data.start + 1}–{data.start + data.steps.length} of{' '}
-          {data.total}. Move the cursor to see other steps.
-        </p>
-      )}
       <ol aria-label="Proof steps">
         {data.steps.map((r, i) => {
           const active = data.active === i
           const previous = data.steps[i - 1]?.goals
           const prev =
-            previous?.length === 1 ? split(previous[0]).target : undefined
+            previous?.length === 1 ? splitGoal(previous[0]).target : undefined
           const title = r.source.replace(/\s+/g, ' ')
           return (
             <li key={r.lineStart + ':' + i}>
@@ -157,10 +147,7 @@ export function Timeline({ trace, plain, jump, issues, fallback }: Props) {
                     </span>
                   ) : (
                     r.goals.map((g, n) => {
-                      const { target, ctx } = split(g)
-                      const branch = ctx.startsWith('case ')
-                        ? ctx.split('\n')[0]
-                        : ''
+                      const { target, branch } = splitGoal(g)
                       return plain || target === null ? (
                         <span className={'mono ' + styles.raw} key={n}>
                           {g}
@@ -190,7 +177,14 @@ export function Timeline({ trace, plain, jump, issues, fallback }: Props) {
           <summary>
             Hypotheses &amp; variables · Step {data.start + data.active + 1}
           </summary>
-          <pre className="ctx">{contexts.join('\n\n')}</pre>
+          {contexts.map(({ branch, ctx }, i) => (
+            <div key={i}>
+              {selectedGoals.length > 1 && branch && (
+                <div className="branch">{branch}</div>
+              )}
+              <pre className="ctx">{ctx}</pre>
+            </div>
+          ))}
         </details>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { inLiteral } from './literals'
 import { editorColor } from './color'
 import type { Msg } from '@leandesk/shared'
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker.js?worker'
@@ -6,6 +7,7 @@ import 'monaco-editor/esm/vs/editor/contrib/suggest/browser/suggestController.js
 import 'monaco-editor/esm/vs/editor/contrib/hover/browser/hoverContribution.js'
 import 'monaco-editor/esm/vs/editor/contrib/bracketMatching/browser/bracketMatching.js'
 import 'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js'
+import 'monaco-editor/esm/vs/editor/contrib/comment/browser/comment.js'
 import 'monaco-editor/esm/vs/editor/contrib/clipboard/browser/clipboard.js'
 import symbols from '@leanprover/unicode-input/dist/abbreviations.json'
 
@@ -55,14 +57,16 @@ function abbreviation(model: m.editor.ITextModel, p: m.Position) {
   const prefix = model.getLineContent(p.lineNumber).slice(0, p.column - 1)
   const a = prefix.match(/\\([^\s\\]*)$/u)
   if (!a) return
+  const start = new m.Position(p.lineNumber, p.column - a[0].length)
+  if (
+    inLiteral(
+      model.getValueInRange(new m.Range(1, 1, start.lineNumber, start.column)),
+    )
+  )
+    return
   return {
     key: a[1],
-    range: new m.Range(
-      p.lineNumber,
-      p.column - a[0].length,
-      p.lineNumber,
-      p.column,
-    ),
+    range: m.Range.fromPositions(start, p),
   }
 }
 m.languages.registerCompletionItemProvider('lean4', {
@@ -114,6 +118,11 @@ export function palette(dark: boolean) {
       'editor.lineHighlightBorder': '#00000000',
       'editorCursor.foreground': c('accent'),
       'editor.selectionBackground': c('strong'),
+      'editorHoverWidget.background': c('card'),
+      'editorHoverWidget.foreground': c('ink'),
+      'editorHoverWidget.border': c('line'),
+      'editorHoverWidget.statusBarBackground': c('sub'),
+      'textLink.foreground': c('accent'),
       'editorWidget.background': c('card'),
       'editorWidget.foreground': c('ink'),
       'editorWidget.border': c('line'),
@@ -161,6 +170,7 @@ export function create(el: HTMLElement, value: string, save: () => void) {
   const ed = m.editor.create(el, {
     value,
     language: 'lean4',
+    ariaLabel: 'Lean worksheet',
     fontFamily: 'Source, Consolas, monospace',
     fontSize: 17,
     lineHeight: 31,
@@ -178,6 +188,7 @@ export function create(el: HTMLElement, value: string, save: () => void) {
     overviewRulerLanes: 0,
     hideCursorInOverviewRuler: true,
     padding: { top: 19, bottom: 20 },
+    hover: { enabled: true, delay: 350, sticky: true },
     quickSuggestions: false,
     wordBasedSuggestions: 'off',
     bracketPairColorization: { enabled: false },
@@ -192,6 +203,29 @@ export function create(el: HTMLElement, value: string, save: () => void) {
   const model = ed.getModel()!
   model.setEOL(m.editor.EndOfLineSequence.LF)
   ed.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, save)
+  // Dispatch slash by its actual character, including layouts where slash is
+  // on IntlRo or requires Shift. Capture before Monaco's US-keycode lookup
+  // so the built-in action runs exactly once. Leave other shortcuts alone.
+  const lineComment = (event: KeyboardEvent) => {
+    if (
+      event.key !== '/' ||
+      !(event.ctrlKey || event.metaKey) ||
+      event.altKey ||
+      event.isComposing ||
+      !ed.hasTextFocus()
+    )
+      return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) ed.trigger('keyboard', 'editor.action.commentLine', {})
+  }
+  el.addEventListener('keydown', lineComment, true)
+  ed.onDidDispose(() => el.removeEventListener('keydown', lineComment, true))
+  // Monaco provides a different Linux binding for block comments.
+  // Keep Shift+Alt+A consistent on all desktops.
+  ed.addCommand(m.KeyMod.Shift | m.KeyMod.Alt | m.KeyCode.KeyA, () =>
+    ed.trigger('keyboard', 'editor.action.blockComment', {}),
+  )
   ed.onKeyDown((e) => {
     if (e.keyCode !== m.KeyCode.Tab && e.keyCode !== m.KeyCode.Space) return
     if (e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return

@@ -1,54 +1,57 @@
-# Learning Lean · LeanDesk 0.4.2
+# Learning Lean · LeanDesk 0.5.4
 
-A private, local, single-user Lean worksheet with Folio's Goal and Trace views. Use Node 22 or later and Lean via Elan to run the release. For development use Node 24 LTS or 22.12+ on the Node 22 line. The ZIP includes production builds of both the browser client and server. The first launch may need to download Lean 4.37.0. Use trusted Lean code only. It runs with your account's permissions. Keep the server on this computer.
+A private, single-user Lean worksheet with Folio's Goal and Trace views. Choose Docker Compose or native Node and Lean. Both use the same local worksheet and history by default. **Run one server per data folder.** Use trusted Lean code only.
 
-## Upgrading an existing Git checkout from 0.4.1
+## Docker quick start
 
-0.4.2 keeps the Infoview steady during cursor navigation and groups related saves in History. Search and confirmation dialogs follow the Folio theme. The server warning appears once when both checking and saving lose the connection. No worksheet migration is needed.
-
-If you keep the sources in Git, apply the companion source patch from the application root, where package.json lives. It targets the published 0.4.1 files. The example assumes you downloaded the patch into Downloads and the app is the repository root. Start with a clean working tree. If the check fails, compare your local changes with the ZIP before proceeding. The ZIP and patch are alternative ways to install this release.
+Use Docker Desktop with Linux containers on Windows, or Docker Engine with the Compose plugin on Linux. From the directory containing `compose.yaml` run the following commands. Linux users should first follow the ownership instructions in [DOCKER.md](DOCKER.md).
 
 ~~~powershell
-$patch = Join-Path $HOME 'Downloads\LeanDesk-0.4.1-to-0.4.2.patch'
-git status --short
-git apply --check --ignore-space-change "$patch"
+docker compose up -d --build --wait
+Start-Process 'http://127.0.0.1:8765/'
 ~~~
 
-When the check succeeds, run these commands. Review the new and deleted files with Git before committing.
+Wait for **Saved** and close the browser tab before running `docker compose down`. The next launch can use `docker compose up -d --wait`. Rebuild after a source update. Docker includes the toolchain, compiled client and server. The native launcher still works independently.
+
+[DOCKER.md](DOCKER.md) covers the first build, optional isolated verification, data location, custom ports, troubleshooting and switching launchers.
+
+## Applying the 0.5.4 patch
+
+Start with 0.5.3. Wait for **Saved**, close the tab and stop the running server. From the Git root on Windows, with the application in app/LeanDesk, run the following in PowerShell.
 
 ~~~powershell
-git apply --ignore-space-change "$patch"
-npm.cmd ci --include=dev
-npm.cmd run check
-npm.cmd run build
-npm.cmd test
-npm.cmd start -- --open
+$patch = Join-Path $HOME 'Downloads\LeanDesk-0.5.3-to-0.5.4.patch'
+git apply --check --ignore-space-change --directory=app/LeanDesk "$patch"
+if ($LASTEXITCODE -eq 0) {
+  git apply --ignore-space-change --directory=app/LeanDesk "$patch"
+}
 ~~~
 
-If your Git root is above the application, run the Git commands from that root and use `--directory=relative/path/to/app` on both apply commands. Run npm from the application directory. The new builds go to client/dist and server/dist. The old root dist folder is unused. If you previously tracked it, review its removal separately. The patch leaves it alone.
-
-## Installing the ZIP alongside 0.4.1, 0.4.0 or 0.3.x
-
-Wait for **Saved**, close the tab and stop the old server with Ctrl+C. Extract the new folder **beside** the existing app folder. Both app folders should be next to the same LeanDesk-data directory. In the new folder containing package.json run `npm.cmd start -- --open`. Check the worksheet path printed in the terminal. If you used a custom --data path, reuse it. Skip --import. The bundled UI works immediately. If an extraction utility added another wrapper folder, move the inner application folder beside the old application. Avoid merging the ZIP into an old source tree since several files moved. Run `npm.cmd ci --include=dev` in the new folder if using VS Code to work on the source.
+If LeanDesk itself is the Git root, omit both directory options. After a successful update, open the app folder. Rebuild using the Docker quick start above or run the native build below. Reuse the existing data folder without importing your worksheet again.
 
 ## Upgrade from 0.2 on Windows
 
 1. Wait for **Saved** in 0.2. Download a spare copy, close its tab and press Ctrl+C in the old terminal.
-2. Extract the archive beside the old installation. Keep both directories. In this example they are named `LeanDesk` and `LeanDesk-0.4.2` under the same parent directory.
-3. Open PowerShell inside `LeanDesk-0.4.2` where you see `package.json`. The first command installs the TypeScript definitions and other development dependencies for VS Code. The second copies the old worksheet into a fresh workspace and opens it.
+2. Place the new source folder beside the old installation. Keep both directories. In this example they are named `LeanDesk` and `LeanDesk-0.5.4` under the same parent directory.
+3. Open PowerShell inside `LeanDesk-0.5.4` where you see `package.json`. The first command installs the TypeScript definitions and other development dependencies for VS Code. The next builds the app. The last command copies the old worksheet into a fresh workspace and opens it.
 
 ~~~powershell
 npm.cmd ci --include=dev
+npm.cmd run build
 npm.cmd start -- --import "..\LeanDesk\Practice\Workspace.lean" --open
 ~~~
 
 Use the actual path to the old worksheet if its folder has a different name. Import reads UTF-8 and normalizes line endings to LF. It leaves the original untouched. Import refuses to replace an existing worksheet. If you started with the example by accident, use a separate data folder as described below or copy your old text into the editor after checking what is currently open.
 
-## Everyday use
+## Everyday use with the native launcher
 
-Start in the new app folder. For a fresh installation with the example, begin here.
+Use Node 24 or 22.12+ and Lean via Elan. The first launch can download Lean 4.37.0.
+
+Start in the new app folder. Install dependencies and rebuild after applying the patch. Subsequent launches need only the last command.
 
 ~~~powershell
+npm.cmd ci --include=dev
+npm.cmd run build
 npm.cmd start -- --open
 ~~~
 
@@ -67,13 +70,13 @@ An explicit `--data "D:\LeanDesk-data"` takes priority over the environment. Cho
 
 ## Saving and recovery
 
-- **Saved** refers to disk. **Checking file…** refers to diagnostics. Cursor goals can arrive while diagnostics are pending. Moving the cursor cancels an obsolete goal query. While Lean catches up, the Infoview keeps its previous result and footer position. The editor footer follows your cursor immediately. Copy for ChatGPT waits for the two positions to agree. Editing replaces the in-memory document and cancels old queries. This works independently of autosave.
-- The worksheet saves about 350 ms after typing pauses. Ctrl+S requests an immediate save. Each replacement archives the previous text in `.history`. History keeps the latest 30 versions plus up to 30 earlier half-hour checkpoints. These are local copies on the same disk. Keep independent backups of important work.
+- **Saved** refers to disk. **Checking file…** refers to diagnostics. Cursor goals can arrive while diagnostics are pending. Moving the cursor cancels an obsolete goal query. While Lean catches up, the Infoview keeps its previous result and footer position. The editor footer follows your cursor immediately. Copy waits for the two positions to agree. Editing replaces the in-memory document and cancels old queries. This works independently of autosave.
+- Edits update the browser draft immediately. Lean checks after 175 ms of inactivity. Disk autosave waits 1.5 seconds. An automatic save archives the previous disk text in `.history` if the newest revision is at least 10 seconds old or history is empty. Ctrl+S and Restore copy request immediate saves and always archive the previous disk text when replacing it. Saving unchanged text creates no revision. History keeps the latest 30 versions plus up to 30 earlier half-hour checkpoints. These are local copies on the same disk. Keep independent backups of important work.
 - **History** shows the newest retained version, earlier checkpoints spaced at least five minutes apart and the oldest retained version. The oldest may be closer than five minutes to the next one. Choose **All saves** when available for every retained version. Browser drafts appear separately in both lists. Grouping only affects the list. It does not change the copies on disk. **Download copy** exports the selected text. **Restore copy** asks for confirmation, replaces the buffer, and requests a save. You can undo a restore. The previous saved version is archived during replacement.
 - Browser drafts are stored per workspace and tab until acknowledged by the server. Reopen the same address, port and browser profile after a failure. If a different draft survives, History opens with a preview. Restore, download, discard or close to decide later. Private browsing, storage limits, clearing site data or moving the workspace may prevent recovery. A draft contains your local source in plain text.
 - If another editor changes the worksheet, save pauses on a detected mismatch. Download your buffer first, reload the disk copy and reconcile the texts. Avoid simultaneous writers. Digest checks and short file locks reduce conflicts but cannot fully coordinate arbitrary external editors.
 - If the terminal closes, restart the app with the same data directory and keep the original tab. If Lean stalls, try moving the cursor or **Restart Lean**. Goals time out after 45 seconds and diagnostics after five minutes. A slow query is cancelled individually. Startup failures and a crashed process can require reconnection. Trace is an auxiliary parser and can be unavailable while Goal works.
-- If a crash leaves a persistent “Workspace busy” error, download unsaved work, stop every LeanDesk process using this workspace, then remove only the leftover `.saving` file in the data directory. If the worksheet itself is missing, use `--import` with a known-good .lean file from `.history` or your own backup.
+- The next save automatically recovers an abandoned lock when LeanDesk can verify the owner exited in the same process environment. When ownership is uncertain, including after container replacement or with a legacy lock, saving stays blocked. If “Workspace busy” persists, **download your draft and stop all native and Docker servers using the folder**. Rename only the leftover `.saving` file or directory to a unique backup name in the data folder. Restart the same launcher and verify the worksheet and draft before editing. If the worksheet itself is missing, use `--import` with a known-good .lean file from `.history` or your own backup.
 
 ## Try the example
 
@@ -81,16 +84,18 @@ These line numbers apply to a fresh example. An imported worksheet keeps its own
 
 - Place the cursor at the end of line 6 after **by**. Then move to the end of lines 7 and 8. Watch the left input change from a to b. The last rewrite should leave no goals. In **Trace**, the three proof states appear together without visiting each line. Click any step to move the cursor to its proof state.
 - Delete the final bracket. Wait for the diagnostic, then undo with Ctrl+Z. **Restart Lean** should reconnect without resetting the document.
-- Switch between **Goal** and **Trace** in Infoview. Both use Folio typography and colors. **Plain text** shows the original Lean goal strings. **Light**, **Dark** and **System** are independent of the Infoview. Preferences are stored in this browser.
-- Type a Lean abbreviation such as `\to`, `\forall` or `\_1` and press Tab. Ctrl+F searches. Ctrl+H opens Find and Replace. Ctrl+S requests an immediate save.
-- **Copy for ChatGPT** places the full buffer, Lean version, cursor position, goals and messages on the clipboard for you to review and paste. It sends nothing to ChatGPT.
+- Switch between **Goal** and **Trace** in Infoview. Both use Folio typography and colors. Formatted goals show case names separately from hypotheses. **Plain text** shows the original Lean goal strings. **Light**, **Dark** and **System** are independent of the Infoview. Preferences are stored in this browser.
+- Type a Lean abbreviation such as `\to`, `\forall` or `\_1` and press Tab. Space and Tab leave backslash escapes in string and character literals intact. Unicode input remains available in comments. Ctrl+F searches. Ctrl+H opens Find and Replace. Ctrl+S requests an immediate save.
+- Hover over a name to see the type and documentation available from Lean. Try `h₁` in the first rewrite or `List.map` in `#check List.map`.
+- Ctrl+/ toggles `--` on the current or selected lines, including when your keyboard requires Shift to type slash. Alternatively press Ctrl+K followed by Ctrl+C to comment, or Ctrl+K followed by Ctrl+U to uncomment. Shift+Alt+A toggles `/- … -/` around a selection. Ctrl+Z undoes either operation.
+- **Copy** places the full buffer, Lean version, cursor position, goals and messages on the clipboard for you to review and paste. It reports when diagnostics are pending, incomplete or empty. Nothing is sent to ChatGPT.
 
 ## Reading Trace
 
 - **Goal** follows the exact cursor position. **Trace** lists the initial goal at `by` and the states after the direct tactics in that proof. The highlighted step is the last one completed at the cursor. Click a row to visit its position. Open **Hypotheses & variables** to inspect the selected context. A simple one-token change between successive single targets is highlighted.
 - Opening the worksheet starts the local Trace parser in the background. While it starts, Trace shows the current goal when available. The terminal prints the parser startup time. Startup has a 90-second limit, followed by a separate 20-second limit for reading the worksheet. Use **Retry Trace** after a failure. Restart Lean keeps a working parser warm. To restart both, stop and start the app. It uses the standard Init grammar. It finds source ranges without running your worksheet again. The running Lean language server supplies each proof state. Editing the proof invalidates the previous steps. The live cursor and the selected card can differ inside a tactic.
 - A disposable .trace-index.json file in the data directory holds source positions and hashes for one worksheet version. Reopening unchanged text can skip the wait for the parser. Every new Lean session still queries the language server for the actual goals. You may delete this cache with the app closed.
-- A compound tactic or a focused branch can occupy one row. When a focused branch finishes, the row can point to the start of the next tactic to show the remaining goals. Select inside a nested `by` to see its own steps. For very long proofs the display follows the cursor in a window of up to 80 rows.
+- A compound tactic or a focused branch can occupy one row. When a focused branch finishes, the row can point to the start of the next tactic to show the remaining goals. Select inside a nested `by` to see its own steps. For very long proofs the display follows the cursor in a window of up to 80 rows. The label above a long trace shows the selected step, total and visible range. Selecting step 80 in an 84-step proof shifts the range from 1–80 to 5–84.
 - Incomplete syntax, custom macros and imported tactic grammars can cause missing steps. If in doubt, inspect **Goal**, **Plain text** and **Messages**. A local “No goals” message does not rule out errors or placeholders in the file.
 
 ## Scope and verification
@@ -112,6 +117,9 @@ Run commands from the root directory containing package-lock.json and the three 
 | `npm run build` | Build client and server and regenerate THIRD-PARTY.txt |
 | `npm start` | Serve the production build |
 | `npm test` | Run Vitest unit tests and the Node suites against Lean and temporary worksheets |
+| `node --test tests/reconnect.test.mjs` | Exercise network retry behavior without Docker |
+| `npm run test:examples` | Exercise all 20 worksheets against a temporary native server |
+| `npm run test:docker` | Build the production image and check all 20 worksheets and persistence in a temporary Compose project |
 | `npx playwright install chromium` | Install the browser for end-to-end tests once |
 | `npm run test:browser` | Exercise the production build in temporary workspaces using Chromium |
 
