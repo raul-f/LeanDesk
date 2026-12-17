@@ -7,7 +7,7 @@ import styles from './Timeline.module.css'
 type Trace = Output<'trace'>
 type Props = {
   fallback: React.ReactNode
-  step?: Step
+  trace: ReturnType<typeof useTrace>
   plain: boolean
   jump: (p: Point) => void
   issues: boolean
@@ -36,40 +36,44 @@ function change(now: string, prev?: string | null) {
     </>
   )
 }
-export function Timeline({ step, plain, jump, issues, fallback }: Props) {
-  const [data, setData] = useState<Trace>()
-  const [attempt, retry] = useState(0)
-  const [error, setError] = useState('')
-  const selected = useRef<HTMLButtonElement>(null)
+// Keep the last timeline mounted across cursor moves. Associate each response
+// with the exact step it describes, including its Lean document token.
+export function useTrace(step: Step | undefined, moving: boolean) {
+  const [result, setResult] = useState<{
+    step: Step
+    data?: Trace
+    error?: string
+  }>()
+  const current = result?.step.token === step?.token ? result : undefined
+  const settled = !!step && current?.step === step
   useEffect(() => {
-    if (!step) return
+    if (!step) {
+      setResult(undefined)
+      return
+    }
+    if (moving || settled) return
     const controller = new AbortController()
-    setData(undefined)
-    let cancelled = false
-    setError('')
-    api(
-      'trace',
-      {
-        token: step.token,
-        line: step.line,
-        character: step.character,
-      },
-      controller.signal,
-    )
-      .then((r) => {
-        if (!cancelled) setData(r)
+    const { token, line, character } = step
+    api('trace', { token, line, character }, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setResult({ step, data })
       })
       .catch((e) => {
-        if (!cancelled) {
-          setData(undefined)
-          setError(e.message)
-        }
+        if (!controller.signal.aborted) setResult({ step, error: e.message })
       })
-    return () => {
-      cancelled = true
-      controller.abort()
-    }
-  }, [step, attempt])
+    return () => controller.abort()
+  }, [step, moving, settled])
+  return {
+    data: current?.data,
+    shown: current?.data ? current.step : step,
+    error: settled ? current?.error : '',
+    retry: () => setResult(undefined),
+  }
+}
+
+export function Timeline({ trace, plain, jump, issues, fallback }: Props) {
+  const { data, error, retry } = trace
+  const selected = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const b = selected.current,
       scroller = b?.closest('.scroll')
@@ -86,7 +90,7 @@ export function Timeline({ step, plain, jump, issues, fallback }: Props) {
           {error ? (
             <>
               <span className="alarm">{error}</span>
-              <button className="ui tool" onClick={() => retry((n) => n + 1)}>
+              <button className="ui tool" onClick={retry}>
                 Retry Trace
               </button>
             </>

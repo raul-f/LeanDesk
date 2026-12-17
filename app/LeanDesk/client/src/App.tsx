@@ -1,12 +1,13 @@
 import { History } from './features/history/History'
-import { Timeline } from './features/trace/Timeline'
+import { Confirm } from './components/Confirm'
+import { Timeline, useTrace } from './features/trace/Timeline'
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { Goal } from './features/infoview/Goal'
 import { usePref, preference } from './hooks/usePref'
 import { api } from './services/api'
 import { Brand, I } from './components/art'
 import { palette } from './features/editor/editor'
-import { start, initial } from './services/session'
+import { start, initial, warning } from './services/session'
 function download(text: string) {
   const a = document.createElement('a')
   const uri = URL.createObjectURL(
@@ -34,6 +35,7 @@ export function App() {
     modal = useRef<HTMLDialogElement>(null)
   const [v, set] = useState(initial),
     [history, setHistory] = useState(false),
+    [reload, setReload] = useState(false),
     [fatal, setFatal] = useState(''),
     [notice, say] = useState(''),
     [manual, show] = useState('')
@@ -67,7 +69,7 @@ export function App() {
     palette(dark)
   }, [dark])
   async function copy() {
-    if (!session.current || !v.step) return
+    if (!session.current || !v.step || pending) return
     const text = [
       v.engine +
         ' · Practice/Workspace.lean · line ' +
@@ -100,9 +102,18 @@ export function App() {
   }
   const modes = ['Light', 'Dark', 'System']
   const next = modes[(modes.indexOf(mode) + 1) % 3]
-  const location =
-    'Ln ' + (v.point.line + 1) + ', Col ' + (v.point.character + 1)
+  const position = (p: typeof v.point) =>
+    'Ln ' + (p.line + 1) + ', Col ' + (p.character + 1)
   const ready = !!v.step && !v.problem
+  const moving =
+    !!v.step &&
+    (v.step.line !== v.point.line || v.step.character !== v.point.character)
+  const trace = useTrace(
+    layout === 'Trace' && ready ? v.step : undefined,
+    moving,
+  )
+  const shown = trace.shown ?? v.step
+  const pending = moving || shown !== v.step
   useEffect(() => {
     document.title = (v.dirty ? '• ' : '') + 'Workspace.lean · Learning Lean'
   }, [v.dirty])
@@ -171,7 +182,7 @@ export function App() {
         </div>
         {(v.problem || fatal || v.storageError) && (
           <div className="banner" role="alert">
-            {fatal || [v.storageError, v.problem].filter(Boolean).join(' ')}{' '}
+            {fatal || warning(v.storageError, v.problem)}{' '}
             {fatal ? (
               <button
                 className="ui tool"
@@ -180,10 +191,7 @@ export function App() {
                 Retry
               </button>
             ) : v.conflict ? (
-              <button
-                className="ui tool"
-                onClick={() => session.current?.reload()}
-              >
+              <button className="ui tool" onClick={() => setReload(true)}>
                 Reload disk copy
               </button>
             ) : null}
@@ -222,7 +230,7 @@ export function App() {
               >
                 {v.saved}
               </small>
-              <small>{location}</small>
+              <small>{position(v.point)}</small>
             </div>
           </section>
           <section className="viewer">
@@ -256,11 +264,11 @@ export function App() {
               </div>
             </div>
             <div className="scroll">
-              <div className="state">
+              <div className="state" aria-busy={pending}>
                 {layout === 'Trace' && !fatal && ready ? (
                   <Timeline
                     fallback={<Goal goals={v.step!.goals} plain={plain} />}
-                    step={v.step}
+                    trace={trace}
                     plain={plain}
                     issues={!!(errors || warnings)}
                     jump={(p) => session.current?.jump(p)}
@@ -303,14 +311,23 @@ export function App() {
             <div className="rail">
               <button
                 className="ui tool"
-                disabled={!ready}
+                disabled={!ready || pending}
                 title="Copy the worksheet, goals and diagnostics to the clipboard"
                 onClick={copy}
               >
                 <I n="copy" />
                 Copy for ChatGPT
               </button>
-              <small>{ready ? location : 'Awaiting Lean'}</small>
+              <small>
+                {ready && shown ? (
+                  <>
+                    {pending && <span className="updating">Updating… · </span>}
+                    {position(shown)}
+                  </>
+                ) : (
+                  'Awaiting Lean'
+                )}
+              </small>
             </div>
           </section>
         </div>
@@ -347,8 +364,9 @@ export function App() {
             </p>
             <p>
               Edits save automatically. Ctrl+S saves immediately. Download keeps
-              a separate copy. History lets you preview and restore prior saves.
-              Only open code you trust. Lean runs locally with your account’s
+              a separate copy. History groups nearby saves into five-minute
+              intervals. Choose All saves to inspect individual copies. Only
+              open code you trust. Lean runs locally with your account’s
               permissions.
             </p>
             <p>
@@ -363,6 +381,17 @@ export function App() {
           </>
         )}
       </dialog>
+      {reload && (
+        <Confirm
+          title="Reload the disk copy?"
+          action="Reload disk copy"
+          cancel={() => setReload(false)}
+          accept={() => session.current?.reload()}
+        >
+          Download any unsaved work first. Reloading replaces the editor
+          contents with the file on disk.
+        </Confirm>
+      )}
       {history && session.current && (
         <History
           session={session.current}

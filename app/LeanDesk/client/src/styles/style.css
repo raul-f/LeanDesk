@@ -537,3 +537,88 @@ dialog h2 {
     animation: none !important;
   }
 }
+button.ui.tool.primary {
+  background: var(--accent);
+  color: var(--card);
+  padding-inline: 16px;
+}
+button.ui.tool.primary:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--card);
+  filter: brightness(1.09);
+}
+.confirm .row {
+  justify-content: flex-end;
+  margin-top: 24px;
+  gap: 12px;
+}
+.viewer .rail button {
+  transition: opacity 120ms;
+}
+.viewer .rail button:disabled {
+  transition-delay: 200ms;
+}
+.updating {
+  color: var(--accent);
+  animation: show-progress 0s 200ms backwards;
+}
+@keyframes show-progress {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Leave Monaco in charge of keyboard handling, resizing and row heights. */
+#code .find-widget {
+  box-sizing: content-box;
+  padding-block: 6px;
+  margin-right: 2px;
+  font-family: Interface, Arial, sans-serif;
+  color: var(--soft);
+  padding-inline: 8px;
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 5px 15px #10252016;
+  background: var(--paper);
+}
+#code .find-widget .monaco-inputbox {
+  border-radius: 7px;
+}
+#code .find-widget .input,
+#code .find-widget .mirror {
+  font:
+    14px/19px Source,
+    Consolas,
+    monospace;
+}
+#code .find-widget .matchesCount {
+  font:
+    13px/22px Interface,
+    Arial,
+    sans-serif;
+  justify-content: center;
+}
+#code .find-widget.no-results .matchesCount {
+  color: var(--rust);
+}
+#code .find-widget .button:not(.disabled):hover {
+  color: var(--accent);
+}
+#code .currentFindMatch,
+#code .findMatch {
+  border-radius: 4px;
+}
+#code .find-widget > .button.codicon-widget-close {
+  top: 11px;
+  right: 7px;
+}
+#code .find-widget > .find-part,
+#code .find-widget > .replace-part {
+  margin-left: 20px;
+}
+#code .find-widget .monaco-inputbox .input::selection {
+  background: var(--strong);
+  color: var(--ink);
+}

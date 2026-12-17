@@ -27,6 +27,14 @@ export const initial: View = {
   dirty: false,
   recovery: 0,
 }
+export function warning(storage: string, problem: string) {
+  if (
+    problem &&
+    (storage === problem || storage === problem + ' Retrying save.')
+  )
+    return storage
+  return [storage, problem].filter(Boolean).join(' ')
+}
 function explain(err: unknown) {
   return err instanceof TypeError
     ? 'Local server unavailable. Check the terminal.'
@@ -192,8 +200,16 @@ export function start(
     clearTimeout(goalTimer)
     const { signal } = cursorRequest,
       point = pos()
-    emit({ step: undefined, point, problem: '' })
-    if (!token) return
+    // Preserve the last verified position only within this document token.
+    // sync(), restart and failures discard it before a new revision can render.
+    emit({ point, problem: '' })
+    if (
+      !token ||
+      (view.step?.token === token &&
+        view.step.line === point.line &&
+        view.step.character === point.character)
+    )
+      return
     const current = token
     goalTimer = window.setTimeout(async () => {
       try {
@@ -359,12 +375,6 @@ export function start(
       }
     },
     reload: () => {
-      if (
-        !confirm(
-          'Reload the worksheet from disk? Download any unsaved work first.',
-        )
-      )
-        return
       emit({ dirty: false })
       location.reload()
     },

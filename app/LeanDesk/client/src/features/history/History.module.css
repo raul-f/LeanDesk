@@ -22,7 +22,12 @@ dialog.history {
 .history :global(.row) {
   flex-wrap: wrap;
 }
-.history .restore {
-  color: var(--card);
-  background: var(--accent);
+.history p + :global(.seg) {
+  margin-top: 16px;
+}
+.history select {
+  font:
+    0.9rem/1.5 Interface,
+    Arial,
+    sans-serif;
 }
