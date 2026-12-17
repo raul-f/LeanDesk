@@ -14,27 +14,24 @@ import {
 } from 'node:fs'
 import { join, resolve, relative, isAbsolute, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
+import { app } from '../paths'
+import { worksheet } from '@leandesk/shared'
 
-export const app = fileURLToPath(new URL('.', import.meta.url))
-export const sha = (text) => createHash('sha256').update(text).digest('hex')
-export const problem = (status, message) =>
+export { app }
+export const sha = (text: string | Buffer) =>
+  createHash('sha256').update(text).digest('hex')
+export const problem = (status: number, message: string) =>
   Object.assign(new Error(message), { status })
-export function validate(text) {
-  if (
-    typeof text !== 'string' ||
-    text.length > 1000000 ||
-    text.includes('\r') ||
-    !text.isWellFormed() ||
-    text.includes('\0')
-  )
+export function validate(text: unknown) {
+  const parsed = worksheet.safeParse(text)
+  if (!parsed.success)
     throw problem(
       400,
       'Use UTF-8 Lean source up to one million characters with LF line endings.',
     )
-  return text
+  return parsed.data
 }
-function read(path) {
+function read(path: string) {
   const bytes = readFileSync(path)
   return validate(
     new TextDecoder('utf-8', { fatal: true })
@@ -43,7 +40,11 @@ function read(path) {
   )
 }
 const pattern = /^\d{13}-[0-9a-f-]{36}\.lean$/
-export function openWorkspace(dir, source, replace = renameSync) {
+export function openWorkspace(
+  dir: string,
+  source?: string,
+  replace = renameSync,
+) {
   dir = resolve(dir)
   const rel = relative(app, dir)
   if (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep))
@@ -96,7 +97,7 @@ export function openWorkspace(dir, source, replace = renameSync) {
     }
   }
   load()
-  function revision(name) {
+  function revision(name: string) {
     if (
       typeof name !== 'string' ||
       !pattern.test(name) ||
@@ -114,7 +115,7 @@ export function openWorkspace(dir, source, replace = renameSync) {
       else seen.add(bucket)
     }
   }
-  async function save(base, text) {
+  async function save(base: string, text: string) {
     validate(text)
     const temp = file + '.' + randomUUID() + '.tmp'
     const lock = join(dir, '.saving')
@@ -150,10 +151,16 @@ export function openWorkspace(dir, source, replace = renameSync) {
           try {
             prune()
           } catch (e) {
-            console.warn('Could not prune history:', e.message)
+            console.warn('Could not prune history:', String(e))
           }
           return sha(text)
         } catch (e) {
+          if (
+            !(e instanceof Error) ||
+            !('code' in e) ||
+            typeof e.code !== 'string'
+          )
+            throw e
           if (
             attempt >= 5 ||
             !['EPERM', 'EACCES', 'EBUSY', 'EEXIST'].includes(e.code)

@@ -1,3 +1,6 @@
+import { editorColor } from './color'
+import type { Msg } from '@leandesk/shared'
+import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker.js?worker'
 import * as m from 'monaco-editor/esm/vs/editor/editor.api.js'
 import 'monaco-editor/esm/vs/editor/contrib/suggest/browser/suggestController.js'
 import 'monaco-editor/esm/vs/editor/contrib/hover/browser/hoverContribution.js'
@@ -7,7 +10,7 @@ import 'monaco-editor/esm/vs/editor/contrib/clipboard/browser/clipboard.js'
 import symbols from '@leanprover/unicode-input/dist/abbreviations.json'
 
 Object.assign(window, {
-  MonacoEnvironment: { getWorker: () => new Worker('/editor.worker.js') },
+  MonacoEnvironment: { getWorker: () => new EditorWorker() },
 })
 m.languages.register({ id: 'lean4' })
 m.languages.setLanguageConfiguration('lean4', {
@@ -89,7 +92,7 @@ m.languages.registerCompletionItemProvider('lean4', {
 })
 export function palette(dark: boolean) {
   const css = getComputedStyle(document.documentElement)
-  const c = (k: string) => css.getPropertyValue('--' + k).trim()
+  const c = (k: string) => editorColor(css.getPropertyValue('--' + k))
   const name = 'folio' + (dark ? 'night' : 'day')
   m.editor.defineTheme(name, {
     base: dark ? 'vs-dark' : 'vs',
@@ -117,12 +120,6 @@ export function palette(dark: boolean) {
   m.editor.setTheme(name)
 }
 export type Ed = m.editor.IStandaloneCodeEditor
-export type Point = { line: number; character: number }
-export type Msg = {
-  message: string
-  severity: number
-  range: { start: Point; end: Point }
-}
 export function mark(ed: Ed, msgs: Msg[]) {
   m.editor.setModelMarkers(
     ed.getModel()!,

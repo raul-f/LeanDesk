@@ -1,0 +1,28 @@
+dialog.history {
+  width: min(660px, 94vw);
+  max-width: 94vw;
+}
+.history select,
+.history textarea {
+  width: 100%;
+  margin: 16px 0 0;
+  background: var(--sub);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+}
+.history textarea {
+  font:
+    15px/1.65 Source,
+    monospace;
+  height: min(38vh, 320px);
+  margin-bottom: 12px;
+}
+.history :global(.row) {
+  flex-wrap: wrap;
+}
+.history .restore {
+  color: var(--card);
+  background: var(--accent);
+}

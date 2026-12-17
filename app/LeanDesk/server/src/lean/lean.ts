@@ -1,18 +1,54 @@
+import { WorkspaceProcesses } from './processes'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { Msg, Point } from '@leandesk/shared'
+
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 
+type Pending = {
+  method: string
+  cancel: (e: Error) => void
+  resolve: (v: unknown) => void
+  reject: (e: Error) => void
+}
+type Packet = {
+  id?: number
+  method?: string
+  result?: unknown
+  error?: { message: string }
+  params?: unknown
+}
+type Diagnostics = {
+  uri: string
+  version?: number
+  isIncremental?: boolean
+  diagnostics: Msg[]
+}
+export type PlainGoal = { goals: string[] } | null
 // One language-server connection per workspace. Only the current process can publish results.
 export class Lean {
-  constructor(root, file) {
+  readonly processes = new WorkspaceProcesses()
+  readonly root: string
+  readonly uri: string
+  pending: Map<number, Pending>
+  seq: number
+  ready: Promise<void> | null
+  synced: string | null
+  messages: Msg[]
+  token: string | null
+  version: number
+  generation: number
+  child: ChildProcessWithoutNullStreams | null
+  problem: string
+  constructor(root: string, file: string) {
     this.root = root
     this.uri = pathToFileURL(file).href
     this.pending = new Map()
     this.seq = 0
     this.ready = null
     this.synced = null
-    this.info = null
     this.messages = []
     this.token = null
     this.version = 0
@@ -30,31 +66,21 @@ export class Lean {
     this.messages = []
     for (const p of this.pending.values()) p.reject(new Error(reason))
     this.pending.clear()
-    if (proc?.pid && proc.exitCode === null) {
-      if (process.platform === 'win32') {
-        const kill = spawn(
-          'taskkill.exe',
-          ['/PID', String(proc.pid), '/T', '/F'],
-          { windowsHide: true, stdio: 'ignore' },
-        )
-        kill.on('error', () => proc.kill())
-      } else {
-        try {
-          process.kill(-proc.pid, 'SIGTERM')
-        } catch {
-          proc.kill()
-        }
-      }
-    }
+    this.processes.stop(proc, true)
   }
-  send(data) {
+  send(data: object) {
     if (!this.child) throw new Error(this.problem || 'Lean offline')
     const body = JSON.stringify({ jsonrpc: '2.0', ...data })
     this.child.stdin.write(
       'Content-Length: ' + Buffer.byteLength(body) + '\r\n\r\n' + body,
     )
   }
-  request(method, params, signal, timeout = 45000) {
+  request<T = unknown>(
+    method: string,
+    params: object,
+    signal?: AbortSignal,
+    timeout = 45000,
+  ): Promise<T> {
     signal?.throwIfAborted()
     const id = ++this.seq
     return new Promise((resolve, reject) => {
@@ -63,7 +89,7 @@ export class Lean {
         signal?.removeEventListener('abort', abort)
         this.pending.delete(id)
       }
-      const cancel = (reason) => {
+      const cancel = (reason: Error) => {
         if (!this.pending.has(id)) return
         cleanup()
         this.send({ method: '$/cancelRequest', params: { id } })
@@ -85,7 +111,7 @@ export class Lean {
         cancel,
         resolve: (v) => {
           cleanup()
-          resolve(v)
+          resolve(v as T)
         },
         reject: (e) => {
           cleanup()
@@ -96,16 +122,16 @@ export class Lean {
       this.send({ id, method, params })
     })
   }
-  receive(m) {
+  receive(m: Packet) {
     if (m.method) {
       if (m.id != null) {
         const result =
           m.method === 'workspace/configuration'
-            ? m.params.items.map(() => null)
+            ? (m.params as { items: unknown[] }).items.map(() => null)
             : null
         this.send({ id: m.id, result })
       } else if (m.method === 'textDocument/publishDiagnostics') {
-        const p = m.params
+        const p = m.params as Diagnostics
         const matches =
           p.uri === this.uri ||
           (process.platform === 'win32' &&
@@ -120,6 +146,7 @@ export class Lean {
       }
       return
     }
+    if (m.id == null) return
     const p = this.pending.get(m.id)
     if (!p) return
     this.pending.delete(m.id)
@@ -134,17 +161,17 @@ export class Lean {
       detached: process.platform !== 'win32',
       stdio: 'pipe',
     })
-    this.child = proc
+    this.child = this.processes.track(proc)
     this.generation++
     this.problem = ''
     let buf = Buffer.alloc(0),
       log = ''
-    const fail = (msg) => {
+    const fail = (msg: string) => {
       if (this.child === proc) this.stop(msg)
     }
     proc.once('error', (e) =>
       fail(
-        e.code === 'ENOENT'
+        'code' in e && e.code === 'ENOENT'
           ? 'Lean not found. Install Lean with Elan, then restart the launcher.'
           : e.message,
       ),
@@ -176,7 +203,7 @@ export class Lean {
           this.receive(obj)
         }
       } catch (e) {
-        fail(e.message)
+        fail(e instanceof Error ? e.message : String(e))
       }
     })
     const rootUri = pathToFileURL(join(this.root)).href
@@ -188,9 +215,8 @@ export class Lean {
       },
       workspaceFolders: [{ name: 'LeanDesk', uri: rootUri }],
     })
-      .then((result) => {
+      .then(() => {
         if (proc !== this.child) throw new Error('Lean restarted')
-        this.info = result.serverInfo
         this.send({ method: 'initialized', params: {} })
       })
       .catch((err) => {
@@ -199,7 +225,7 @@ export class Lean {
       })
     return this.ready
   }
-  async sync(text, signal) {
+  async sync(text: string, signal?: AbortSignal) {
     const ready = this.start()
     await ready
     signal?.throwIfAborted()
@@ -223,26 +249,33 @@ export class Lean {
         })
       this.synced = text
     }
+    if (!this.token) throw new Error('Superseded')
     return { token: this.token, generation: this.generation }
   }
-  async query(token, position, signal) {
-    if (!token || token !== this.token) throw new Error('Superseded')
-    const textDocument = { uri: this.uri }
-    const result = position
-      ? await this.request(
-          '$/lean/plainGoal',
-          { textDocument, position },
-          signal,
-        )
-      : await this.request(
-          'textDocument/waitForDiagnostics',
-          { uri: this.uri, version: this.version },
-          signal,
-          300000,
-        )
-    if (token !== this.token) throw new Error('Superseded')
-    return position
-      ? { goals: result?.goals ?? null }
-      : { messages: this.messages }
+  async goal(token: string, position: Point, signal: AbortSignal) {
+    this.assertCurrent(token)
+    const result = await this.request<PlainGoal>(
+      '$/lean/plainGoal',
+      { textDocument: { uri: this.uri }, position },
+      signal,
+    )
+    this.assertCurrent(token)
+    return { goals: result?.goals ?? null }
+  }
+  async diagnostics(token: string, signal: AbortSignal) {
+    this.assertCurrent(token)
+    await this.request(
+      'textDocument/waitForDiagnostics',
+      { uri: this.uri, version: this.version },
+      signal,
+      300000,
+    )
+    this.assertCurrent(token)
+    return { messages: this.messages }
+  }
+  assertCurrent(token: string) {
+    if (!token || this.token !== token || this.synced === null)
+      throw new Error('Superseded')
+    return this.synced
   }
 }

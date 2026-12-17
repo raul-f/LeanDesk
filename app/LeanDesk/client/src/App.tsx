@@ -1,29 +1,12 @@
-import { History } from './History'
-import { Timeline } from './Timeline'
+import { History } from './features/history/History'
+import { Timeline } from './features/trace/Timeline'
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
-import { createRoot } from 'react-dom/client'
-import { Brand, I } from './art'
-import { palette } from './editor'
-import { api, start, initial, type Step } from './session'
-function preference(k: string, fallback: string) {
-  try {
-    return localStorage.getItem('desk.' + k) || fallback
-  } catch {
-    return fallback
-  }
-}
-function usePref(key: string, def: string) {
-  const [v, set] = useState(() => preference(key, def))
-  return [
-    v,
-    (x: string) => {
-      set(x)
-      try {
-        localStorage.setItem('desk.' + key, x)
-      } catch {}
-    },
-  ] as const
-}
+import { Goal } from './features/infoview/Goal'
+import { usePref, preference } from './hooks/usePref'
+import { api } from './services/api'
+import { Brand, I } from './components/art'
+import { palette } from './features/editor/editor'
+import { start, initial } from './services/session'
 function download(text: string) {
   const a = document.createElement('a')
   const uri = URL.createObjectURL(
@@ -34,73 +17,7 @@ function download(text: string) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(uri), 5000)
 }
-function Goal({ goals, plain }: { goals: Step['goals']; plain: boolean }) {
-  if (!goals)
-    return (
-      <p className="muted">
-        Move the cursor into a tactic proof, for example just after{' '}
-        <code>by</code>. Messages for the file appear below.
-      </p>
-    )
-  if (!goals.length)
-    return (
-      <div className="goal">
-        <strong className="row">
-          <I n="check" />
-          No goals at this position
-        </strong>
-      </div>
-    )
-  if (plain) return <pre>{goals.join('\n\n')}</pre>
-  return (
-    <>
-      {goals.map((text, i) => {
-        const split = text.match(/^([\s\S]*?)(?:^|\n)⊢ ([\s\S]*)$/)
-        if (!split || split[1].includes('⊢')) return <pre key={i}>{text}</pre>
-        const [, local, target] = split
-        return (
-          <section key={i} className="proof">
-            <div className="goal">
-              <div className="caption spread">
-                {i === 0 ? 'Current goal' : 'Goal ' + (i + 1)}
-                <small>
-                  {i + 1} of {goals.length}
-                </small>
-              </div>
-              <div className="formula">
-                <span className="turn">⊢</span>
-                {target}
-              </div>
-            </div>
-            {local && (
-              <details open>
-                <summary>Hypotheses &amp; variables</summary>
-                <div className="ctx">
-                  {local.split('\n').map((line, k) => {
-                    const j = line.indexOf(' : ')
-                    return (
-                      <div key={k}>
-                        {j > 0 ? (
-                          <>
-                            <span className="bound">{line.slice(0, j)}</span>
-                            {line.slice(j)}
-                          </>
-                        ) : (
-                          line
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              </details>
-            )}
-          </section>
-        )
-      })}
-    </>
-  )
-}
-function App() {
+export function App() {
   const [mode, setMode] = usePref('mode', 'Light'),
     [layout, setLayout] = usePref(
       'infoview',
@@ -123,12 +40,27 @@ function App() {
   useEffect(() => {
     const q = matchMedia('(prefers-color-scheme: dark)')
     q.onchange = (e) => setSystem(e.matches)
-    api('load')
-      .then((f) => {
-        session.current = start(box.current!, f, set)
-        if (session.current.drafts.length) setHistory(true)
-      })
-      .catch((e) => setFatal(e.message))
+    let active = true
+    const current = box.current!
+    if (!session.current)
+      api('load')
+        .then((f) => {
+          if (!active) return
+          session.current = start(current, f, set)
+          if (session.current.drafts.length) setHistory(true)
+        })
+        .catch((e) => {
+          if (active) setFatal(e.message)
+        })
+    return () => {
+      active = false
+      q.onchange = null
+      // Fast Refresh reruns effects on the same mounted editor.
+      if (!current.isConnected) {
+        session.current?.dispose()
+        session.current = null
+      }
+    }
   }, [])
   useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
@@ -447,4 +379,3 @@ function App() {
     </>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)

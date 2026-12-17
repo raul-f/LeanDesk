@@ -5,14 +5,14 @@ import {
   readFileSync,
   writeFileSync,
   mkdirSync,
-  rmSync,
   copyFileSync,
 } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { makeDesk } from '../server.mjs'
+import { makeDesk } from '../server/src/index.ts'
 import { once } from 'node:events'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 const original = readFileSync('tests/Example.lean', 'utf8').replace(/\r/g, '')
 test('live worksheet', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'Learning Lean α '))
@@ -21,13 +21,17 @@ test('live worksheet', async (t) => {
   for (const name of ['lean-toolchain', 'lakefile.toml'])
     copyFileSync(name, join(dir, name))
   writeFileSync(f, original)
-  const { server, lean } = makeDesk(dir)
+  const { server, lean, shutdown } = makeDesk(dir)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  t.after(() => {
-    lean.stop()
-    server.close()
-    rmSync(dir, { force: true, recursive: true, maxRetries: 4 })
+  t.after(async () => {
+    await shutdown()
+    await rm(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 100,
+    })
   })
   const url = 'http://127.0.0.1:' + server.address().port
   let workspace,
@@ -221,7 +225,9 @@ test('live worksheet', async (t) => {
       const before = lean.generation,
         proc = lean.child
       const done = once(proc, 'exit')
-      proc.kill('SIGKILL')
+      // Terminate the whole Elan tree when simulating a Windows crash.
+      if (process.platform === 'win32') lean.processes.stop(proc)
+      else proc.kill('SIGKILL')
       await done
       assert.equal((await post('status')).online, false)
       await save(original + '\n#check Nat\n')
@@ -291,4 +297,41 @@ test('live worksheet', async (t) => {
     await post('trace', { token: 'obsolete', line: 0, character: 0 }, 412)
     assert.equal(readFileSync(f, 'utf8'), '-- external')
   })
+})
+
+test('shutdown waits for workspace processes before removing their working directory', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'LeanDesk teardown α '))
+  const { server, lean, trace, shutdown } = makeDesk(dir)
+  t.after(async () => {
+    await shutdown()
+    await rm(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 100,
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const root = 'http://127.0.0.1:' + server.address().port
+  const response = await fetch(root + '/api/load', {
+    method: 'POST',
+    headers: { 'X-Lean-Desk': '1', 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+  assert.equal(response.status, 200)
+  const { text } = await response.json()
+  await lean.sync(text)
+  const seen = new Set()
+  // A version probe can still be closing even after the HTTP listener stops.
+  const probe = lean.processes.track(
+    execFile(process.execPath, ['-e', 'setTimeout(()=>{},150)'], { cwd: dir }),
+  )
+  probe.once('close', () => seen.add('probe'))
+  lean.child.once('close', () => seen.add('lean'))
+  trace.parser.proc.once('close', () => seen.add('trace'))
+  server.once('close', () => seen.add('http'))
+  await Promise.all([shutdown(), shutdown()])
+  assert.deepEqual(seen, new Set(['probe', 'lean', 'trace', 'http']))
+  assert.equal(server.listening, false)
 })

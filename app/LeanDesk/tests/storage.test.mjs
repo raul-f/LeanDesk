@@ -1,4 +1,4 @@
-import { Parser, Trace } from '../trace.mjs'
+import { Parser, Trace } from '../server/src/lean/trace.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -11,8 +11,8 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openWorkspace, app } from '../workspace.mjs'
-import { Lean } from '../lean.mjs'
+import { openWorkspace, app } from '../server/src/storage/workspace.ts'
+import { Lean } from '../server/src/lean/lean.ts'
 function temp(t) {
   const dir = mkdtempSync(join(tmpdir(), 'Learning Lean α '))
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 4 }))

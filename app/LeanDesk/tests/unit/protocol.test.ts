@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import { parseResponse, requests, responses, worksheet } from '@leandesk/shared'
+
+describe('shared HTTP contract', () => {
+  it('has a reply schema for every endpoint', () => {
+    expect(Object.keys(requests).sort()).toEqual(Object.keys(responses).sort())
+  })
+  it('keeps outside-proof and closed-goal responses distinct', () => {
+    expect(parseResponse('goal', { goals: null }).goals).toBeNull()
+    expect(parseResponse('goal', { goals: [] }).goals).toEqual([])
+    expect(() => parseResponse('goal', { messages: [] })).toThrow(
+      'Unexpected reply',
+    )
+  })
+  it('accepts a Unicode worksheet and rejects invalid encodings and oversized edits', () => {
+    expect(
+      worksheet.parse('example : ∀ P : Prop, P → P := by intro P h; exact h'),
+    ).toContain('∀')
+    for (const text of ['\0', '\r', '\ud800', 'x'.repeat(1000001)])
+      expect(worksheet.safeParse(text).success).toBe(false)
+  })
+  it('requires a base for writes and rejects extraneous paths', () => {
+    for (const payload of [
+      { text: 'bad' },
+      { base: 'id', text: 'ok', path: 'other.lean' },
+    ])
+      expect(requests.save.safeParse(payload).success).toBe(false)
+  })
+  it('requires nonnegative integer cursor positions and a document token', () => {
+    for (const args of [
+      { line: -1, character: 0, token: 't' },
+      { line: 1, character: 1.1, token: 't' },
+      { line: 1, character: 2 },
+    ])
+      expect(requests.goal.safeParse(args).success).toBe(false)
+  })
+  it('preserves Lean diagnostic metadata', () => {
+    const p = { line: 0, character: 1 }
+    const d = {
+      range: { start: p, end: p },
+      message: 'Warning',
+      severity: 2,
+      code: 'test',
+    }
+    expect(parseResponse('diagnostics', { messages: [d] }).messages[0]).toEqual(
+      d,
+    )
+  })
+})

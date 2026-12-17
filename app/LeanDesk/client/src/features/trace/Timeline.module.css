@@ -1,0 +1,111 @@
+.timeline ol {
+  margin: 0;
+  list-style: none;
+  padding: 0;
+}
+.timeline li {
+  position: relative;
+  margin: 0;
+  padding: 0 0 19px;
+}
+.timeline li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  top: 34px;
+  bottom: -33px;
+  width: 1px;
+  background: var(--line);
+}
+.timeline li:last-child {
+  padding-bottom: 0;
+}
+.timeline button:global(.ui).stop {
+  gap: 15px;
+  position: relative;
+  text-align: left;
+  align-items: flex-start;
+  width: 100%;
+  color: var(--ink);
+  background: none;
+}
+.ordinal {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 100%;
+  min-width: 33px;
+  height: 33px;
+  display: grid;
+  place-content: center;
+  font-size: 0.86rem;
+  background: var(--card);
+  color: var(--soft);
+}
+.card {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: 11px;
+  background: var(--card);
+  padding: 14px 18px;
+}
+.card :global(.row) {
+  align-items: baseline;
+  gap: 12px;
+}
+.card code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.6;
+}
+.card small {
+  white-space: nowrap;
+}
+.card .result,
+.card :global(.formula),
+.card .raw,
+.unavailable {
+  display: block;
+}
+.card .result,
+.card .finish,
+.card .raw,
+.unavailable {
+  margin-top: 8px;
+}
+.card .finish {
+  color: var(--accent);
+  font:
+    1.2rem/1.5 Book,
+    Georgia,
+    serif;
+  align-items: center;
+  gap: 9px;
+}
+.card .raw {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.94rem;
+}
+.timeline .stop[aria-current] .ordinal {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--card);
+}
+.timeline .stop[aria-current] .card {
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.timeline button:global(.ui).stop:hover .card {
+  border-color: var(--accent);
+}
+.caution,
+.timeline :global(.muted) {
+  margin-bottom: 14px;
+  font-size: 0.9rem;
+}
+.timeline :global(.ctx) {
+  font-size: 1rem;
+}

@@ -1,16 +1,41 @@
-# Learning Lean · LeanDesk 0.3.1
+# Learning Lean · LeanDesk 0.4.1
 
-A private, local, single-user Lean worksheet with Folio's Goal and Trace views. Use Node 22 or later and Lean via Elan. The bundled frontend works without a build. The first launch may need to download Lean 4.37.0. Use trusted Lean code only. It runs with your account's permissions. Keep the server on this computer.
+A private, local, single-user Lean worksheet with Folio's Goal and Trace views. Use Node 22 or later and Lean via Elan to run the release. For development use Node 24 LTS or 22.12+ on the Node 22 line. The ZIP includes production builds of both the browser client and server. The first launch may need to download Lean 4.37.0. Use trusted Lean code only. It runs with your account's permissions. Keep the server on this computer.
 
-## Upgrade from 0.3
+## Upgrading an existing Git checkout from 0.4.0
 
-Wait for **Saved**, close the tab and stop the old server with Ctrl+C. Extract the new folder **beside** the existing app folder. Both app folders should be next to the same LeanDesk-data directory. In the new folder containing package.json run `npm.cmd start -- --open`. Check the worksheet path printed in the terminal. If you used a custom --data path, reuse it. Skip --import. The bundled UI works immediately. Run `npm.cmd ci --include=dev` in the new folder if using VS Code to work on the source.
+0.4.1 fixes a teardown race exposed by Windows. LeanDesk waits for the HTTP listener and workspace child processes to close before the tests remove their temporary directories. No worksheet migration is needed.
+
+If you keep the sources in Git, apply the companion source patch from the application root, where package.json lives. It targets the published 0.4.0 files. The example assumes you downloaded the patch into Downloads and the app is the repository root. Start with a clean working tree. If the check fails, compare your local changes with the ZIP before proceeding. The ZIP and patch are alternative ways to install this release.
+
+~~~powershell
+$patch = Join-Path $HOME 'Downloads\LeanDesk-0.4.0-to-0.4.1.patch'
+git status --short
+git apply --check --ignore-space-change "$patch"
+~~~
+
+When the check succeeds, run these commands. Review the new and deleted files with Git before committing.
+
+~~~powershell
+git apply --ignore-space-change "$patch"
+npm.cmd ci --include=dev
+npm.cmd run check
+npm.cmd run build
+npm.cmd test
+npm.cmd start -- --open
+~~~
+
+If your Git root is above the application, run the Git commands from that root and use `--directory=relative/path/to/app` on both apply commands. Run npm from the application directory. The new builds go to client/dist and server/dist. The old root dist folder is unused. If you previously tracked it, review its removal separately. The patch leaves it alone.
+
+## Installing the ZIP alongside 0.4.0 or 0.3.x
+
+Wait for **Saved**, close the tab and stop the old server with Ctrl+C. Extract the new folder **beside** the existing app folder. Both app folders should be next to the same LeanDesk-data directory. In the new folder containing package.json run `npm.cmd start -- --open`. Check the worksheet path printed in the terminal. If you used a custom --data path, reuse it. Skip --import. The bundled UI works immediately. If an extraction utility added another wrapper folder, move the inner application folder beside the old application. Avoid merging the ZIP into an old source tree since several files moved. Run `npm.cmd ci --include=dev` in the new folder if using VS Code to work on the source.
 
 ## Upgrade from 0.2 on Windows
 
 1. Wait for **Saved** in 0.2. Download a spare copy, close its tab and press Ctrl+C in the old terminal.
-2. Extract the archive beside the old installation. Keep both directories. In this example they are named `LeanDesk` and `LeanDesk-0.3.1` under the same parent directory.
-3. Open PowerShell inside `LeanDesk-0.3.1` where you see `package.json`. The first command installs the TypeScript definitions and other development dependencies for VS Code. The second copies the old worksheet into a fresh workspace and opens it.
+2. Extract the archive beside the old installation. Keep both directories. In this example they are named `LeanDesk` and `LeanDesk-0.4.1` under the same parent directory.
+3. Open PowerShell inside `LeanDesk-0.4.1` where you see `package.json`. The first command installs the TypeScript definitions and other development dependencies for VS Code. The second copies the old worksheet into a fresh workspace and opens it.
 
 ~~~powershell
 npm.cmd ci --include=dev
@@ -78,18 +103,20 @@ Lean 4.37.0 checked the example on Linux. It states that equalities a = b and b 
 
 ## Development
 
-Run the following in the app directory. Use `npm.cmd` in Windows PowerShell if script execution policy blocks `npm`.
+Run commands from the root directory containing package-lock.json and the three workspaces. Use `npm.cmd` in Windows PowerShell if script execution policy blocks `npm`. Start with `npm ci --include=dev`. The development entry point uses Vite and reads the TypeScript sources directly. The release entry point runs the last production build.
 
-~~~sh
-npm ci --include=dev
-npm run check
-npm run build
-npm test
-npm run dev
-~~~
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start Vite, React Fast Refresh and the watched TypeScript server on port 8765 |
+| `npm run check` | Check the strict TypeScript client, server, protocol, and TypeScript tests |
+| `npm run build` | Build client and server and regenerate THIRD-PARTY.txt |
+| `npm start` | Serve the production build |
+| `npm test` | Run Vitest unit tests and the Node suites against Lean and temporary worksheets |
+| `npx playwright install chromium` | Install the browser for end-to-end tests once |
+| `npm run test:browser` | Exercise the production build in temporary workspaces using Chromium |
 
-- **check** type-checks the frontend and checks JavaScript syntax for Node modules and tests. Restart the VS Code TypeScript server if it still reports missing React types after installation.
-- **build** regenerates dist and third-party notices. Font licenses are embedded in fonts.css.
-- **test** runs the Node tests with temporary data directories. It needs the pinned Lean toolchain. The tests include real Lean goals, Trace, diagnostics, restarts, an intentionally slow command and simulated Windows sharing errors. The included GitHub Actions workflow targets Windows and Linux when the application is the repository root. It has not been run on a hosted Windows runner here.
-- **dev** starts the same server on port 8765. Stop the regular server first. Node watches imported backend modules. esbuild watches the frontend, styles and HTML. Refresh after saving to see frontend changes. Worksheet edits never trigger an application restart. Restart dev manually after changing the Lean parser source. Run `npm run dev -- --port 8766` to change ports.
-- **Windows smoke check**. In a disposable --data folder with spaces, test --open, Ctrl+S, Goal, Trace, History restore, Restart Lean and Ctrl+C. Restart with the same --data folder and verify persistence. Run the test suite before using a new build for important work.
+Stop the previous server before starting another. Use `npm run dev -- --port 8766` for a different port. For development with disposable data, use `npm run dev -- --data "../LeanDesk-sandbox"`. Editing a React component normally preserves the editor. Changes to backend modules restart the server. Some changes, including shared code, may reload the page. Wait for **Saved** before making structural changes. Restart dev manually after editing the Lean parser.
+
+Once per release on Windows, try a temporary data folder with spaces, --open, Ctrl+S, Goal, Trace, History restore, Restart Lean and Ctrl+C. Reopen the same folder and verify persistence. The included GitHub Actions workflow targets Windows and Linux when this folder is the repository root. It has not been run on a hosted Windows runner here.
+
+See [Architecture](ARCHITECTURE.md) for the boundaries and test strategy. Third-party licenses are in THIRD-PARTY.txt and client/src/styles/fonts.css.

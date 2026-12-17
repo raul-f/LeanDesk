@@ -1,4 +1,6 @@
-import { create, mark, type Point, type Msg } from './editor'
+import { create, mark } from '../features/editor/editor'
+import type { Point, Msg, Output } from '@leandesk/shared'
+import { api, Conflict, Superseded } from './api'
 export type Step = Point & { token: string; goals: string[] | null }
 export type View = {
   point: Point
@@ -25,48 +27,6 @@ export const initial: View = {
   dirty: false,
   recovery: 0,
 }
-type Reply = {
-  text: string
-  digest: string
-  engine: string
-  generation: number
-  online: boolean
-  goals: string[] | null
-  messages: Msg[]
-  workspace: string
-  token: string
-}
-class Conflict extends Error {}
-class Superseded extends Error {}
-let workspace = ''
-export async function api<T = Reply>(
-  name: string,
-  body: object = {},
-  signal?: AbortSignal,
-): Promise<T> {
-  const timeout = AbortSignal.timeout(
-    name === 'diagnostics'
-      ? 310000
-      : name === 'trace'
-        ? 165000
-        : ['sync', 'goal'].includes(name)
-          ? 65000
-          : 6500,
-  )
-  const r = await fetch('/api/' + name, {
-    method: 'POST',
-    body: JSON.stringify({ workspace, ...body }),
-    headers: { 'Content-Type': 'application/json', 'X-Lean-Desk': '1' },
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  })
-  const v = await r.json()
-  if (!r.ok) {
-    if (r.status === 409) throw new Conflict(v.error)
-    if (r.status === 412) throw new Superseded(v.error)
-    throw new Error(v.error)
-  }
-  return v
-}
 function explain(err: unknown) {
   return err instanceof TypeError
     ? 'Local server unavailable. Check the terminal.'
@@ -75,14 +35,14 @@ function explain(err: unknown) {
 export type Draft = { key: string; text: string; base: string; time: number }
 export function start(
   el: HTMLElement,
-  first: Reply,
+  first: Output<'load'>,
   update: (v: View) => void,
 ) {
-  workspace = first.workspace
-  if (!workspace) throw Error('Open the 0.3 server and refresh.')
+  const workspace = first.workspace
   let base = first.digest,
     disk = first.text,
     view = { ...initial, engine: first.engine }
+  let disposed = false
   let saving = false,
     beat = false,
     retry = 0,
@@ -95,6 +55,7 @@ export function start(
   let documentRequest = new AbortController(),
     cursorRequest = new AbortController()
   function emit(p: Partial<View>) {
+    if (disposed) return
     view = { ...view, ...p }
     update(view)
   }
@@ -162,7 +123,7 @@ export function start(
   }
   function planSave(delay: number) {
     clearTimeout(saveTimer)
-    if (!view.conflict) saveTimer = window.setTimeout(save, delay)
+    if (!disposed && !view.conflict) saveTimer = window.setTimeout(save, delay)
   }
   // Serialize writes. An acknowledged save may already be behind the editor.
   async function save() {
@@ -174,6 +135,7 @@ export function start(
       if (text !== disk) {
         emit({ saved: 'Saving…' })
         const r = await api('save', { text, base })
+        if (disposed) return
         disk = text
         base = r.digest
       }
@@ -261,6 +223,7 @@ export function start(
     }
   }
   function sync(delay = 0) {
+    if (disposed) return
     documentRequest.abort()
     cursorRequest.abort()
     clearTimeout(syncTimer)
@@ -312,13 +275,14 @@ export function start(
       sync()
     else requestGoal()
   })
-  window.addEventListener('beforeunload', (e) => {
+  function beforeUnload(e: BeforeUnloadEvent) {
     if (view.dirty || saving) {
       e.preventDefault()
       e.returnValue = true
     }
-  })
-  window.setInterval(async () => {
+  }
+  window.addEventListener('beforeunload', beforeUnload)
+  const ticker = window.setInterval(async () => {
     if (beat || view.conflict) return
     beat = true
     const previous = base,
@@ -359,6 +323,15 @@ export function start(
     jump,
     drafts,
     forget,
+    dispose() {
+      disposed = true
+      documentRequest.abort()
+      cursorRequest.abort()
+      for (const timer of [saveTimer, goalTimer, syncTimer]) clearTimeout(timer)
+      clearInterval(ticker)
+      window.removeEventListener('beforeunload', beforeUnload)
+      ed.dispose()
+    },
     restore: (text: string, draft?: Draft) => {
       if (view.dirty || view.conflict || saving) return false
       restoring = draft

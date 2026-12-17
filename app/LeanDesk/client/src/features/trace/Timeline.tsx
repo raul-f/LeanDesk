@@ -1,9 +1,10 @@
 import { useEffect, useState, useRef } from 'react'
-import { api, type Step } from './session'
-import type { Point } from './editor'
-import { I } from './art'
-type Row = Point & { source: string; lineStart: number; goals: string[] | null }
-type Trace = { steps: Row[]; active: number; start: number; total: number }
+import { api } from '../../services/api'
+import type { Step } from '../../services/session'
+import type { Point, Output } from '@leandesk/shared'
+import { I } from '../../components/art'
+import styles from './Timeline.module.css'
+type Trace = Output<'trace'>
 type Props = {
   fallback: React.ReactNode
   step?: Step
@@ -46,7 +47,7 @@ export function Timeline({ step, plain, jump, issues, fallback }: Props) {
     setData(undefined)
     let cancelled = false
     setError('')
-    api<Trace>(
+    api(
       'trace',
       {
         token: step.token,
@@ -81,7 +82,7 @@ export function Timeline({ step, plain, jump, issues, fallback }: Props) {
   if (!data)
     return (
       <>
-        <div className="row spread caution" role="status">
+        <div className={'row spread ' + styles.caution} role="status">
           {error ? (
             <>
               <span className="alarm">{error}</span>
@@ -107,9 +108,9 @@ export function Timeline({ step, plain, jump, issues, fallback }: Props) {
     data.steps[data.active].goals?.map((g) => split(g).ctx).filter(Boolean) ??
     []
   return (
-    <div className="timeline">
+    <div className={styles.timeline}>
       {issues && (
-        <p className="alarm caution">
+        <p className={'alarm ' + styles.caution}>
           This file has errors or warnings. Review Messages before relying on
           the trace.
         </p>
@@ -130,22 +131,24 @@ export function Timeline({ step, plain, jump, issues, fallback }: Props) {
           return (
             <li key={r.lineStart + ':' + i}>
               <button
-                className="ui stop"
+                className={'ui ' + styles.stop}
                 aria-current={active ? 'step' : undefined}
                 ref={active ? selected : undefined}
                 title={'Inspect ' + title}
                 onClick={() => jump(r)}
               >
-                <span className="ordinal">{data.start + i + 1}</span>
-                <span className="card">
+                <span className={styles.ordinal}>{data.start + i + 1}</span>
+                <span className={styles.card}>
                   <span className="row spread">
                     <code>{title}</code>
                     <small>Line {r.lineStart + 1}</small>
                   </span>
                   {r.goals === null ? (
-                    <span className="unavailable">No state available</span>
+                    <span className={styles.unavailable}>
+                      No state available
+                    </span>
                   ) : r.goals.length === 0 ? (
-                    <span className="row finish">
+                    <span className={'row ' + styles.finish}>
                       {!issues && <I n="check" />}No goals here
                     </span>
                   ) : (
@@ -155,11 +158,11 @@ export function Timeline({ step, plain, jump, issues, fallback }: Props) {
                         ? ctx.split('\n')[0]
                         : ''
                       return plain || target === null ? (
-                        <span className="mono raw" key={n}>
+                        <span className={'mono ' + styles.raw} key={n}>
                           {g}
                         </span>
                       ) : (
-                        <span className="result" key={n}>
+                        <span className={styles.result} key={n}>
                           {branch && <small>{branch}</small>}
                           <span className="formula">
                             <span className="turn">⊢</span>

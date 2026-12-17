@@ -1,3 +1,8 @@
+import { WorkspaceProcesses } from './processes'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { Point, Range, Row, Output } from '@leandesk/shared'
+import type { Lean, PlainGoal } from './lean'
+import { app } from '../paths'
 import {
   readFileSync,
   writeFileSync,
@@ -7,18 +12,37 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { sha } from './workspace.mjs'
+import { sha } from '../storage/workspace'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { fileURLToPath } from 'node:url'
 
-const before = (a, b) => a.line - b.line || a.character - b.character
-const last = (a) => a[a.length - 1]
-const helper = fileURLToPath(new URL('./TraceIndex.lean', import.meta.url))
+type Block = { command: Range; steps: Range[] }
+type Pending = {
+  timer: NodeJS.Timeout
+  resolve: (b: Block[]) => void
+  reject: (e: Error) => void
+}
+type Cache = {
+  version: number
+  parsed: Promise<Block[]>
+  steps: Map<Range, Row>
+  lines: string[]
+}
+const before = (a: Point, b: Point) =>
+  a.line - b.line || a.character - b.character
+const last = <T>(a: T[]) => a[a.length - 1]
+const helper = join(app, 'lean', 'TraceIndex.lean')
 
 // Keep the syntax parser warm. Results are ranges only, never proof states.
 export class Parser {
-  constructor(root) {
+  readonly root: string
+  queue: Pending[]
+  ready: Promise<Block[]> | null = null
+  proc: ChildProcessWithoutNullStreams | null = null
+  constructor(
+    root: string,
+    private readonly processes = new WorkspaceProcesses(),
+  ) {
     this.root = root
     this.queue = []
   }
@@ -26,10 +50,7 @@ export class Parser {
     const proc = this.proc
     this.proc = null
     this.ready = null
-    if (proc) {
-      proc.stdin.end()
-      proc.kill()
-    }
+    this.processes.stop(proc)
     for (const q of this.queue.splice(0)) {
       clearTimeout(q.timer)
       q.reject(new Error(reason))
@@ -63,7 +84,7 @@ export class Parser {
       windowsHide: true,
       stdio: 'pipe',
     })
-    this.proc = proc
+    this.proc = this.processes.track(proc)
     let stderr = ''
     const fail = () => {
       if (this.proc === proc)
@@ -95,25 +116,25 @@ export class Parser {
       },
     )
   }
-  async parse(text, valid) {
+  async parse(text: string, valid: () => boolean) {
     const startup = this.warm()
     await startup
     if (this.ready !== startup || !valid()) throw new Error('Superseded')
     return this.send(text, 20000, 'Reading the worksheet took over 20 seconds.')
   }
-  send(text, timeout, reason) {
+  send(text: string, timeout: number, reason: string): Promise<Block[]> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.close(reason), timeout)
       this.queue.push({ resolve, reject, timer })
-      this.proc.stdin.write(JSON.stringify(text) + '\n')
+      this.proc!.stdin.write(JSON.stringify(text) + '\n')
     })
   }
 }
 
-function selectBlock(blocks, point) {
+function selectBlock(blocks: Block[], point: Point) {
   // Prefer the innermost by-proof. Header positions select the first proof
   // in their own declaration, never a proof in a different declaration.
-  const contains = ({ steps }) =>
+  const contains = ({ steps }: Block) =>
     before(steps[0].start, point) <= 0 && before(point, last(steps).end) <= 0
   return (
     blocks.findLast(contains) ??
@@ -123,7 +144,7 @@ function selectBlock(blocks, point) {
     )
   )
 }
-function label(lines, { start, end }) {
+function label(lines: string[], { start, end }: Range) {
   const chunk = lines.slice(start.line, end.line + 1)
   chunk[chunk.length - 1] = last(chunk).slice(0, end.character)
   chunk[0] = chunk[0].slice(start.character)
@@ -134,15 +155,15 @@ function label(lines, { start, end }) {
 // states from the live Lean server. A cache miss or I/O error is harmless.
 const cacheLimit = 4 * 1024 * 1024
 const indexProtocol = 'ranges-1:' + sha(readFileSync(helper))
-function validRanges(blocks, lines) {
-  const point = (p) =>
+function validRanges(blocks: Block[], lines: string[]) {
+  const point = (p: Point) =>
     Number.isSafeInteger(p?.line) &&
     p.line >= 0 &&
     p.line < lines.length &&
     Number.isSafeInteger(p.character) &&
     p.character >= 0 &&
     p.character <= lines[p.line].length
-  const range = (r) =>
+  const range = (r: Range) =>
     point(r?.start) && point(r.end) && before(r.start, r.end) <= 0
   return (
     Array.isArray(blocks) &&
@@ -156,7 +177,9 @@ function validRanges(blocks, lines) {
   )
 }
 class Index {
-  constructor(root) {
+  readonly file: string
+  readonly prefix: string
+  constructor(root: string) {
     this.file = join(root, '.trace-index.json')
     this.prefix =
       indexProtocol +
@@ -164,7 +187,7 @@ class Index {
       readFileSync(join(root, 'lean-toolchain'), 'utf8') +
       ':'
   }
-  read(key, lines) {
+  read(key: string, lines: string[]): Block[] | undefined {
     try {
       if (statSync(this.file).size > cacheLimit) return
       const entry = JSON.parse(readFileSync(this.file, 'utf8'))
@@ -178,7 +201,7 @@ class Index {
       /* The cache is optional. */
     }
   }
-  write(key, blocks) {
+  write(key: string, blocks: Block[]) {
     const temp = this.file + '.' + randomUUID() + '.tmp'
     try {
       const data = JSON.stringify({
@@ -198,15 +221,19 @@ class Index {
 }
 
 export class Trace {
-  constructor(lean) {
+  readonly lean: Lean
+  readonly parser: Parser
+  readonly index: Index
+  cache: Cache | null = null
+  constructor(lean: Lean) {
     this.lean = lean
-    this.parser = new Parser(lean.root)
+    this.parser = new Parser(lean.root, lean.processes)
     this.index = new Index(lean.root)
   }
   prepare() {
     this.parser.warm().catch(() => {})
   }
-  async ranges(text, lines, version) {
+  async ranges(text: string, lines: string[], version: number) {
     const key = sha(this.index.prefix + text)
     const saved = this.index.read(key, lines)
     if (saved) return saved
@@ -220,7 +247,11 @@ export class Trace {
     this.parser.close()
     this.cache = null
   }
-  async at(text, point, signal) {
+  async at(
+    text: string,
+    point: Point,
+    signal?: AbortSignal,
+  ): Promise<Output<'trace'>> {
     const lean = this.lean
     const version = lean.version
     const guard = () => {
@@ -232,7 +263,7 @@ export class Trace {
     if (this.cache?.version !== version) {
       const lines = text.split('\n')
       const parsed = this.ranges(text, lines, version)
-      const cache = {
+      const cache: Cache = {
         version,
         parsed,
         steps: new Map(),
@@ -247,7 +278,7 @@ export class Trace {
     const blocks = await cache.parsed
     guard()
     const block = selectBlock(blocks, point)
-    if (!block) return { steps: [], active: -1 }
+    if (!block) return { steps: [], active: -1, start: 0, total: 0 }
     const steps = block.steps
     const active = Math.max(
       0,
@@ -260,7 +291,7 @@ export class Trace {
       guard()
       const batch = await Promise.all(
         steps.slice(i, Math.min(i + 6, end)).map((s, j) => {
-          if (cache.steps.has(s)) return cache.steps.get(s)
+          if (cache.steps.has(s)) return cache.steps.get(s)!
           const source = label(cache.lines, s)
           // At the end of a focused branch Lean can report zero local goals
           // even while another branch is pending. Query the next boundary there.
@@ -279,7 +310,7 @@ export class Trace {
               ? next.start
               : s.end
           const row = lean
-            .request(
+            .request<PlainGoal>(
               '$/lean/plainGoal',
               {
                 textDocument: { uri: lean.uri },

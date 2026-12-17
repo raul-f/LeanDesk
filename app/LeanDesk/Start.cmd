@@ -11,7 +11,7 @@ if errorlevel 1 goto lean
 echo Checking the Lean toolchain. First use with Elan may download Lean 4.37.0.
 lean --version
 if errorlevel 1 goto lean
-node server.mjs --open
+node server\dist\index.mjs --open
 if errorlevel 1 pause
 exit /b
 :node

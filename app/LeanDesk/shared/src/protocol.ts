@@ -1,0 +1,83 @@
+import { z } from 'zod'
+
+const index = z.int().nonnegative()
+export const point = z.object({ line: index, character: index })
+export const range = z.object({ start: point, end: point })
+export const goals = z.array(z.string()).nullable()
+export const message = z.looseObject({
+  message: z.string(),
+  severity: z.int().min(1).max(4).default(3),
+  range,
+})
+export const worksheet = z
+  .string()
+  .max(1_000_000)
+  .refine(
+    (text) =>
+      !text.includes('\r') && !text.includes('\0') && text.isWellFormed(),
+    'Use valid Unicode with LF line endings.',
+  )
+const status = z.object({
+  workspace: z.string(),
+  engine: z.string(),
+  online: z.boolean(),
+  generation: index,
+  token: z.string().nullable(),
+  problem: z.string(),
+  digest: z.string(),
+})
+const empty = z.strictObject({})
+const position = point.extend({ token: z.string() }).strict()
+const traceRow = point.extend({ source: z.string(), lineStart: index, goals })
+const revision = z.object({ name: z.string(), time: index, bytes: index })
+
+export const requests = {
+  load: empty,
+  status: empty,
+  restart: empty,
+  history: empty,
+  revision: z.strictObject({ name: z.string() }),
+  save: z.strictObject({ base: z.string(), text: worksheet }),
+  sync: z.strictObject({ text: worksheet }),
+  goal: position,
+  trace: position,
+  diagnostics: z.strictObject({ token: z.string() }),
+}
+export type Route = keyof typeof requests
+export const responses = {
+  load: status.extend({ text: worksheet }),
+  status,
+  restart: z.object({ ok: z.literal(true) }),
+  history: z.array(revision),
+  revision: z.object({ text: worksheet }),
+  save: z.object({ digest: z.string() }),
+  sync: z.object({ token: z.string(), generation: index, engine: z.string() }),
+  goal: z.object({ goals }),
+  diagnostics: z.object({ messages: z.array(message) }),
+  trace: z.object({
+    steps: z.array(traceRow),
+    active: z.int().min(-1),
+    start: index,
+    total: index,
+  }),
+} satisfies Record<Route, z.ZodType>
+export type Input<K extends Route> = z.input<(typeof requests)[K]>
+export type Output<K extends Route> = z.output<(typeof responses)[K]>
+export type Point = z.infer<typeof point>
+export type Range = z.infer<typeof range>
+export type Msg = z.infer<typeof message>
+export type Row = z.infer<typeof traceRow>
+export type Revision = z.infer<typeof revision>
+export function parseResponse<K extends Route>(
+  name: K,
+  value: unknown,
+): Output<K> {
+  const result = responses[name].safeParse(value)
+  if (!result.success)
+    throw new Error(
+      'Unexpected reply for ' +
+        name +
+        '. Check the LeanDesk version and refresh.',
+    )
+  return result.data as Output<K>
+}

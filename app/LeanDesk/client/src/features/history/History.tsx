@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type Draft, type start } from './session'
-import { I } from './art'
+import { api } from '../../services/api'
+import type { Draft, start } from '../../services/session'
+import styles from './History.module.css'
+import { I } from '../../components/art'
 
 type Item = { name: string; time: number; bytes?: number; draft?: Draft }
 type Props = {
@@ -21,7 +23,7 @@ export function History({ session, close, download, locked }: Props) {
   const item = items[selected]
   useEffect(() => {
     modal.current?.showModal()
-    api<Item[]>('history')
+    api('history')
       .then((rows) => setItems((prev) => [...prev, ...rows]))
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
@@ -45,7 +47,7 @@ export function History({ session, close, download, locked }: Props) {
   }, [item])
   const text = preview?.name === item?.name ? preview?.text : undefined
   return (
-    <dialog className="history" ref={modal} onClose={close}>
+    <dialog className={styles.history} ref={modal} onClose={close}>
       <div className="row spread">
         <h2>Worksheet history</h2>
         <button
@@ -127,7 +129,7 @@ export function History({ session, close, download, locked }: Props) {
               </button>
             )}
             <button
-              className="ui tool restore"
+              className={'ui tool ' + styles.restore}
               disabled={locked || text === undefined}
               onClick={() => {
                 if (
