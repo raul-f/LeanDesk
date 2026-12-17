@@ -1,0 +1,201 @@
+import * as m from 'monaco-editor/esm/vs/editor/editor.api.js'
+import 'monaco-editor/esm/vs/editor/contrib/suggest/browser/suggestController.js'
+import 'monaco-editor/esm/vs/editor/contrib/hover/browser/hoverContribution.js'
+import 'monaco-editor/esm/vs/editor/contrib/bracketMatching/browser/bracketMatching.js'
+import 'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js'
+import 'monaco-editor/esm/vs/editor/contrib/clipboard/browser/clipboard.js'
+import symbols from '@leanprover/unicode-input/dist/abbreviations.json'
+
+Object.assign(window, {
+  MonacoEnvironment: { getWorker: () => new Worker('/editor.worker.js') },
+})
+m.languages.register({ id: 'lean4' })
+m.languages.setLanguageConfiguration('lean4', {
+  comments: { lineComment: '--', blockComment: ['/-', '-/'] },
+  brackets: [
+    ['(', ')'],
+    ['[', ']'],
+    ['{', '}'],
+    ['⟨', '⟩'],
+  ],
+})
+m.languages.setMonarchTokensProvider('lean4', {
+  tokenizer: {
+    root: [
+      [/--.*/, 'comment'],
+      [/\/-/, 'comment', '@block'],
+      [/"([^"\\]|\\.)*"/, 'string'],
+      [
+        /\b(theorem|lemma|example|by|import|open|variable|def|axiom|inductive|structure|where|if|then|else|fun|match|with|let|in|section|namespace|end|private|noncomputable)\b/,
+        'keyword',
+      ],
+      [
+        /\b(rw|rfl|exact|simp|apply|intro|constructor|have|refine|show|obtain|cases|induction|unfold|assumption|trivial|ext|calc|rcases|omega)\b/,
+        'tactic',
+      ],
+      [/\b(sorry|admit)\b/, 'invalid'],
+      [/[A-Z]\w*/, 'type'],
+      [/#\w+|h[₀-₉0-9]*\b|\w+_\w+/, 'name'],
+      [/[→↔←∀∃λ∧∨⊢]|:=/, 'tactic'],
+      [/\w+/, 'identifier'],
+    ],
+    block: [
+      [/\/-/, 'comment', '@push'],
+      [/-\//, 'comment', '@pop'],
+      [/./, 'comment'],
+    ],
+  },
+})
+const table: Record<string, string> = symbols
+const keys = Object.keys(table)
+function abbreviation(model: m.editor.ITextModel, p: m.Position) {
+  const prefix = model.getLineContent(p.lineNumber).slice(0, p.column - 1)
+  const a = prefix.match(/\\([^\s\\]*)$/u)
+  if (!a) return
+  return {
+    key: a[1],
+    range: new m.Range(
+      p.lineNumber,
+      p.column - a[0].length,
+      p.lineNumber,
+      p.column,
+    ),
+  }
+}
+m.languages.registerCompletionItemProvider('lean4', {
+  triggerCharacters: ['\\'],
+  provideCompletionItems(model, pos) {
+    const a = abbreviation(model, pos)
+    if (!a) return { suggestions: [] }
+    return {
+      suggestions: keys
+        .filter((k) => k.startsWith(a.key))
+        .sort((x, y) => x.length - y.length)
+        .map((k) => {
+          const text = table[k]
+          return {
+            label: '\\' + k + '   ' + text.replace('$CURSOR', ''),
+            kind: m.languages.CompletionItemKind.Text,
+            range: a.range,
+            sortText: String(k.length).padStart(3, '0') + k,
+            insertText: text.replace('$CURSOR', '$0'),
+            insertTextRules: text.includes('$CURSOR')
+              ? m.languages.CompletionItemInsertTextRule.InsertAsSnippet
+              : undefined,
+          }
+        }),
+    }
+  },
+})
+export function palette(dark: boolean, trace: boolean) {
+  const css = getComputedStyle(document.documentElement)
+  const c = (k: string) => css.getPropertyValue('--' + k).trim()
+  const name = (trace ? 'trace' : 'folio') + (dark ? 'night' : 'day')
+  m.editor.defineTheme(name, {
+    base: dark ? 'vs-dark' : 'vs',
+    inherit: true,
+    rules: Object.entries({
+      comment: 'soft',
+      type: 'rust',
+      name: 'blue',
+      tactic: 'accent',
+      keyword: 'violet',
+      identifier: 'ink',
+    }).map(([token, key]) => ({ token, foreground: c(key).slice(1) })),
+    colors: {
+      'editor.background': c('card'),
+      'editor.foreground': c('ink'),
+      'editorLineNumber.foreground': c('gutter'),
+      'editorLineNumber.activeForeground': c('accent'),
+      'editor.lineHighlightBackground': c('tint'),
+      'editor.lineHighlightBorder': '#00000000',
+      'editorCursor.foreground': c('accent'),
+      'editor.selectionBackground': c('strong'),
+      'editorWidget.background': c('card'),
+    },
+  })
+  m.editor.setTheme(name)
+}
+export type Ed = m.editor.IStandaloneCodeEditor
+export type Point = { line: number; character: number }
+export type Msg = {
+  message: string
+  severity: number
+  range: { start: Point; end: Point }
+}
+export function mark(ed: Ed, msgs: Msg[]) {
+  m.editor.setModelMarkers(
+    ed.getModel()!,
+    'lean',
+    msgs.map(({ message, range: { start: a, end: b }, severity: s }) => ({
+      message,
+      severity:
+        s === 1
+          ? m.MarkerSeverity.Error
+          : s === 2
+            ? m.MarkerSeverity.Warning
+            : m.MarkerSeverity.Info,
+      startLineNumber: a.line + 1,
+      startColumn: a.character + 1,
+      endLineNumber: b.line + 1,
+      endColumn: b.character + 1,
+    })),
+  )
+}
+export function create(el: HTMLElement, value: string, save: () => void) {
+  const ed = m.editor.create(el, {
+    value,
+    language: 'lean4',
+    fontFamily: 'Source, Consolas, monospace',
+    fontSize: 17,
+    lineHeight: 31,
+    tabSize: 2,
+    insertSpaces: true,
+    automaticLayout: true,
+    wordWrap: 'on',
+    wrappingIndent: 'indent',
+    minimap: { enabled: false },
+    renderLineHighlight: 'all',
+    lineNumbersMinChars: 3,
+    scrollBeyondLastLine: false,
+    glyphMargin: false,
+    folding: false,
+    overviewRulerLanes: 0,
+    hideCursorInOverviewRuler: true,
+    padding: { top: 19, bottom: 20 },
+    quickSuggestions: false,
+    wordBasedSuggestions: 'off',
+    bracketPairColorization: { enabled: false },
+    guides: { indentation: false },
+    unicodeHighlight: {
+      ambiguousCharacters: false,
+      invisibleCharacters: true,
+      nonBasicASCII: false,
+    },
+    fixedOverflowWidgets: true,
+  })
+  const model = ed.getModel()!
+  model.setEOL(m.editor.EndOfLineSequence.LF)
+  ed.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, save)
+  ed.onKeyDown((e) => {
+    if (e.keyCode !== m.KeyCode.Tab && e.keyCode !== m.KeyCode.Space) return
+    if (e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return
+    const a = abbreviation(model, ed.getPosition()!)
+    if (!a || !Object.hasOwn(table, a.key)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const raw = table[a.key],
+      part = raw.split('$CURSOR')
+    const text =
+      part.join('') +
+      (e.keyCode === m.KeyCode.Space && part.length === 1 ? ' ' : '')
+    ed.trigger('unicode', 'hideSuggestWidget', {})
+    ed.executeEdits('unicode', [{ range: a.range, text }])
+    ed.setPosition({
+      lineNumber: a.range.startLineNumber,
+      column: a.range.startColumn + (part.length === 1 ? text : part[0]).length,
+    })
+  })
+  document.fonts.ready.then(() => m.editor.remeasureFonts())
+  return ed
+}
