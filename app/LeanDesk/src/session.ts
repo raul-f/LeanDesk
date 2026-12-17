@@ -1,10 +1,9 @@
 import { create, mark, type Point, type Msg } from './editor'
-export type Step = Point & { goals: string[] | null }
+export type Step = Point & { base: string; goals: string[] | null }
 export type View = {
   point: Point
   step?: Step
   messages: Msg[]
-  history: Step[]
   saved: string
   problem: string
   engine: string
@@ -14,7 +13,6 @@ export type View = {
 export const initial: View = {
   point: { line: 0, character: 0 },
   messages: [],
-  history: [],
   saved: 'Opening…',
   problem: '',
   engine: 'Lean 4',
@@ -31,12 +29,17 @@ type Reply = {
   messages: Msg[]
 }
 class Conflict extends Error {}
-export async function api(name: string, body: object = {}): Promise<Reply> {
+export async function api<T = Reply>(
+  name: string,
+  body: object = {},
+): Promise<T> {
   const r = await fetch('/api/' + name, {
     method: 'POST',
     body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', 'X-Lean-Desk': '1' },
-    signal: AbortSignal.timeout(name === 'goal' ? 50000 : 6000),
+    signal: AbortSignal.timeout(
+      name === 'goal' || name === 'trace' ? 50000 : 6000,
+    ),
   })
   const v = await r.json()
   if (!r.ok) throw r.status === 409 ? new Conflict(v.error) : new Error(v.error)
@@ -162,23 +165,13 @@ export function start(
     try {
       const r = await api('goal', { base, ...point })
       if (epoch !== token || r.digest !== base) return
-      const step = { ...point, goals: r.goals }
-      const history =
-        r.goals === null
-          ? view.history
-          : [
-              step,
-              ...view.history.filter(
-                (h) => h.line !== point.line || h.character !== point.character,
-              ),
-            ].slice(0, 10)
+      const step = { ...point, base, goals: r.goals }
       attempt = 0
       lastGen = r.generation
       mark(ed, r.messages)
       emit({
         step,
         messages: r.messages,
-        history,
         engine: r.engine,
         problem: '',
       })
@@ -197,7 +190,6 @@ export function start(
     emit({
       dirty: true,
       saved: view.conflict ? 'Saving paused' : 'Unsaved',
-      history: [],
     })
     schedule(250)
   }
@@ -229,7 +221,6 @@ export function start(
         return
       }
       if (!s.online || s.generation !== lastGen) {
-        emit({ history: [] })
         schedule(0)
       } else if (s.engine !== view.engine) emit({ engine: s.engine })
     } catch (e) {
@@ -255,7 +246,7 @@ export function start(
     restart: async () => {
       if (view.conflict) return
       invalidate()
-      emit({ history: [] })
+
       try {
         await api('restart')
         schedule(0)

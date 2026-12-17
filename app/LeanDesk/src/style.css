@@ -37,29 +37,6 @@
   --line: #415b5b;
   --shadow: none;
 }
-:root.trace {
-  --paper: #f3f5fa;
-  --sub: #f7f8fc;
-  --accent: #414db2;
-  --ink: #1c2542;
-  --rule: #dce0ee;
-  --soft: #58647f;
-  --tint: #edf0ff;
-  --strong: #d2d9ff;
-  --line: #c7cde4;
-}
-:root.dark.trace {
-  --paper: #11141e;
-  --card: #1a1f2d;
-  --ink: #edf1ff;
-  --rule: #343b52;
-  --soft: #abb5d2;
-  --accent: #adb9ff;
-  --sub: #1e2535;
-  --tint: #283153;
-  --strong: #424f86;
-  --line: #465073;
-}
 body {
   margin: 0;
   color: var(--ink);
@@ -304,14 +281,6 @@ pre {
 .viewer .rail .tool {
   padding-left: 0;
 }
-.trace .brand {
-  font:
-    700 1.25rem Interface,
-    sans-serif;
-}
-.trace main {
-  width: min(94%, 1640px);
-}
 [hidden] {
   display: none !important;
 }
@@ -370,8 +339,7 @@ h1 {
     serif;
   letter-spacing: -0.04em;
 }
-main,
-.trace main {
+main {
   width: min(94%, 1760px);
   margin: auto;
 }
@@ -485,28 +453,15 @@ summary {
   font-weight: bold;
   cursor: pointer;
 }
-.proof + .proof,
-.entry {
+.proof + .proof {
   padding-top: 18px;
   margin-top: 20px;
   border-top: 1px solid var(--rule);
 }
-.entry button.ui,
 .msg button.ui {
   padding: 4px 0;
   margin-bottom: 6px;
   color: var(--accent);
-}
-.entry summary,
-.entry .formula,
-.entry .ctx {
-  font-size: 1rem;
-}
-.entry .goal {
-  padding: 12px 16px;
-}
-.entry details {
-  margin-top: 10px;
 }
 .messages {
   padding: 16px 24px;
@@ -544,36 +499,6 @@ footer {
   padding: 14px 0;
   gap: 10px;
 }
-.trace h1 {
-  font:
-    700 1.75rem/1.4 Interface,
-    sans-serif;
-}
-.trace .desk {
-  border: 0;
-  gap: 17px;
-  box-shadow: none;
-  background: none;
-}
-.trace .editor,
-.trace .viewer {
-  border: 1px solid var(--rule);
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: var(--shadow);
-  background: var(--card);
-}
-.trace .formula {
-  font:
-    1.22rem/1.6 Source,
-    monospace;
-}
-.trace .ctx {
-  font-size: 1rem;
-}
-.trace .goal {
-  border: 1px solid var(--strong);
-}
 dialog h2 {
   font:
     1.42rem Book,
@@ -600,8 +525,7 @@ dialog h2 {
   }
 }
 @media (max-width: 890px) {
-  .desk,
-  .trace .desk {
+  .desk {
     display: flex;
     flex-direction: column;
     height: auto;
@@ -642,4 +566,115 @@ dialog h2 {
   .seg button.ui {
     padding: 6px 10px;
   }
+}
+.timeline ol {
+  margin: 0;
+  list-style: none;
+  padding: 0;
+}
+.timeline li {
+  position: relative;
+  margin: 0;
+  padding: 0 0 19px;
+}
+.timeline li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  top: 34px;
+  bottom: -33px;
+  width: 1px;
+  background: var(--line);
+}
+.timeline li:last-child {
+  padding-bottom: 0;
+}
+.timeline button.ui.stop {
+  gap: 15px;
+  position: relative;
+  text-align: left;
+  align-items: flex-start;
+  width: 100%;
+  color: var(--ink);
+  background: none;
+}
+.ordinal {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 100%;
+  min-width: 33px;
+  height: 33px;
+  display: grid;
+  place-content: center;
+  font-size: 0.86rem;
+  background: var(--card);
+  color: var(--soft);
+}
+.card {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: 11px;
+  background: var(--card);
+  padding: 14px 18px;
+}
+.card .row {
+  align-items: baseline;
+  gap: 12px;
+}
+.card code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.6;
+}
+.card small {
+  white-space: nowrap;
+}
+.card .result,
+.card .formula,
+.card .raw,
+.unavailable {
+  display: block;
+}
+.card .result,
+.card .finish,
+.card .raw,
+.unavailable {
+  margin-top: 8px;
+}
+.card .finish {
+  color: var(--accent);
+  font:
+    1.2rem/1.5 Book,
+    Georgia,
+    serif;
+  align-items: center;
+  gap: 9px;
+}
+.card .raw {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.94rem;
+}
+.timeline .stop[aria-current] .ordinal {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--card);
+}
+.timeline .stop[aria-current] .card {
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.timeline button.ui.stop:hover .card {
+  border-color: var(--accent);
+}
+.caution,
+.timeline .muted {
+  margin-bottom: 14px;
+  font-size: 0.9rem;
+}
+.timeline .ctx {
+  font-size: 1rem;
 }

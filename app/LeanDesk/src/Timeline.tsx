@@ -1,0 +1,171 @@
+import { useEffect, useState, useRef } from 'react'
+import { api, type Step } from './session'
+import type { Point } from './editor'
+import { I } from './art'
+type Row = Point & { source: string; lineStart: number; goals: string[] | null }
+type Trace = { steps: Row[]; active: number; start: number; total: number }
+type Props = {
+  step?: Step
+  plain: boolean
+  jump: (p: Point) => void
+  issues: boolean
+}
+function split(s: string) {
+  const i = s.lastIndexOf('\n⊢ ')
+  if (i >= 0) return { target: s.slice(i + 3), ctx: s.slice(0, i) }
+  if (s.startsWith('⊢ ')) return { target: s.slice(2), ctx: '' }
+  return { target: null, ctx: s }
+}
+// Highlight a single changed token only. Never reinterpret the mathematical text.
+function change(now: string, prev?: string | null) {
+  if (!prev || prev === now) return now
+  const tokens = (s: string) => s.match(/[\p{L}\p{M}\p{N}_'’]+|\s+|./gu) ?? []
+  const a = tokens(prev),
+    b = tokens(now)
+  if (a.length !== b.length) return now
+  const diff = b.flatMap((x, i) => (x !== a[i] ? [i] : []))
+  if (diff.length !== 1) return now
+  const i = diff[0]
+  return (
+    <>
+      {b.slice(0, i).join('')}
+      <mark>{b[i]}</mark>
+      {b.slice(i + 1).join('')}
+    </>
+  )
+}
+export function Timeline({ step, plain, jump, issues }: Props) {
+  const [data, setData] = useState<Trace>()
+  const [error, setError] = useState('')
+  const selected = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!step) return
+    let cancelled = false
+    setError('')
+    api<Trace>('trace', {
+      base: step.base,
+      line: step.line,
+      character: step.character,
+    })
+      .then((r) => {
+        if (!cancelled) setData(r)
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setData(undefined)
+          setError(e.message)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [step])
+  useEffect(() => {
+    const b = selected.current,
+      scroller = b?.closest('.scroll')
+    if (!b || !scroller) return
+    const p = b.getBoundingClientRect(),
+      s = scroller.getBoundingClientRect()
+    if (p.top < s.top || p.bottom > s.bottom)
+      scroller.scrollTop += p.top - s.top - 16
+  }, [data, plain])
+  if (error)
+    return (
+      <p className="alarm">
+        Trace unavailable. {error} You can still use Goal.
+      </p>
+    )
+  if (!data) return <p className="muted">Reading proof steps…</p>
+  if (!data.steps.length)
+    return (
+      <p className="muted">
+        Place the cursor in a <code>by</code> proof to see its steps. If the
+        syntax is incomplete, check Messages or use Goal.
+      </p>
+    )
+  const contexts =
+    data.steps[data.active].goals?.map((g) => split(g).ctx).filter(Boolean) ??
+    []
+  return (
+    <div className="timeline">
+      {issues && (
+        <p className="alarm caution">
+          This file has errors or warnings. Review Messages before relying on
+          the trace.
+        </p>
+      )}
+      {data.total > data.steps.length && (
+        <p className="muted">
+          Steps {data.start + 1}–{data.start + data.steps.length} of{' '}
+          {data.total}. Move the cursor to see other steps.
+        </p>
+      )}
+      <ol aria-label="Proof steps">
+        {data.steps.map((r, i) => {
+          const active = data.active === i
+          const previous = data.steps[i - 1]?.goals
+          const prev =
+            previous?.length === 1 ? split(previous[0]).target : undefined
+          const title = r.source.replace(/\s+/g, ' ')
+          return (
+            <li key={r.lineStart + ':' + i}>
+              <button
+                className="ui stop"
+                aria-current={active ? 'step' : undefined}
+                ref={active ? selected : undefined}
+                title={'Inspect ' + title}
+                onClick={() => jump(r)}
+              >
+                <span className="ordinal">{data.start + i + 1}</span>
+                <span className="card">
+                  <span className="row spread">
+                    <code>{title}</code>
+                    <small>Line {r.lineStart + 1}</small>
+                  </span>
+                  {r.goals === null ? (
+                    <span className="unavailable">No state available</span>
+                  ) : r.goals.length === 0 ? (
+                    <span className="row finish">
+                      {!issues && <I n="check" />}No goals here
+                    </span>
+                  ) : (
+                    r.goals.map((g, n) => {
+                      const { target, ctx } = split(g)
+                      const branch = ctx.startsWith('case ')
+                        ? ctx.split('\n')[0]
+                        : ''
+                      return plain || target === null ? (
+                        <span className="mono raw" key={n}>
+                          {g}
+                        </span>
+                      ) : (
+                        <span className="result" key={n}>
+                          {branch && <small>{branch}</small>}
+                          <span className="formula">
+                            <span className="turn">⊢</span>
+                            {change(
+                              target,
+                              r.goals?.length === 1 ? prev : null,
+                            )}
+                          </span>
+                        </span>
+                      )
+                    })
+                  )}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+      {!plain && contexts.length > 0 && (
+        <details>
+          <summary>
+            Hypotheses &amp; variables · Step {data.start + data.active + 1}
+          </summary>
+          <pre className="ctx">{contexts.join('\n\n')}</pre>
+        </details>
+      )}
+    </div>
+  )
+}

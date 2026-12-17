@@ -1,3 +1,4 @@
+import { Timeline } from './Timeline'
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Brand, I } from './art'
@@ -99,15 +100,16 @@ function Goal({ goals, plain }: { goals: Step['goals']; plain: boolean }) {
   )
 }
 function App() {
-  const [theme, setTheme] = usePref('theme', 'Folio'),
-    [mode, setMode] = usePref('mode', 'Light'),
-    [layout, setLayout] = usePref('layout', 'Goal'),
+  const [mode, setMode] = usePref('mode', 'Light'),
+    [layout, setLayout] = usePref(
+      'infoview',
+      preference('layout', 'Goal') === 'History' ? 'Trace' : 'Goal',
+    ),
     [format, setFormat] = usePref('format', 'Formatted')
   const [system, setSystem] = useState(
     matchMedia('(prefers-color-scheme: dark)').matches,
   )
   const dark = mode === 'Dark' || (mode === 'System' && system),
-    trace = theme === 'Trace',
     plain = format === 'Plain'
   const box = useRef<HTMLDivElement>(null),
     session = useRef<ReturnType<typeof start> | null>(null),
@@ -126,12 +128,9 @@ function App() {
       .catch((e) => setFatal(e.message))
   }, [])
   useLayoutEffect(() => {
-    document.documentElement.className = [
-      trace ? 'trace' : '',
-      dark ? 'dark' : '',
-    ].join(' ')
-    palette(dark, trace)
-  }, [dark, trace])
+    document.documentElement.classList.toggle('dark', dark)
+    palette(dark)
+  }, [dark])
   async function copy() {
     if (!session.current || !v.step) return
     const text = [
@@ -181,19 +180,6 @@ function App() {
           Workspace.lean
         </div>
         <nav className="nav">
-          <div className="seg">
-            {['Folio', 'Trace'].map((t, i) => (
-              <button
-                key={t}
-                className="ui"
-                aria-pressed={t === theme}
-                onClick={() => setTheme(t)}
-              >
-                <I n={i ? 'path' : 'book'} />
-                {t}
-              </button>
-            ))}
-          </div>
           <button
             className="ui tool"
             onClick={() => setMode(next)}
@@ -301,7 +287,7 @@ function App() {
               </strong>
               <div className="row">
                 <div className="seg small">
-                  {['Goal', 'History'].map((t) => (
+                  {['Goal', 'Trace'].map((t) => (
                     <button
                       key={t}
                       className="ui"
@@ -325,32 +311,21 @@ function App() {
             </div>
             <div className="scroll">
               <div className="state">
-                {!ready ? (
+                {layout === 'Trace' && !fatal && !v.problem && !v.dirty ? (
+                  <Timeline
+                    step={v.step}
+                    plain={plain}
+                    issues={!!(errors || warnings)}
+                    jump={(p) => session.current?.jump(p)}
+                  />
+                ) : !ready ? (
                   <p className="muted">
                     {fatal || v.problem
                       ? 'No current proof state.'
                       : 'Checking the current position…'}
                   </p>
-                ) : layout === 'Goal' ? (
-                  <Goal goals={v.step!.goals} plain={plain} />
                 ) : (
-                  <>
-                    <p className="muted">
-                      Last 10 proof positions visited. Editing resets this list.
-                    </p>
-                    {!v.history.length && <p>Move into a proof to begin.</p>}
-                    {v.history.map((h) => (
-                      <div key={h.line + '-' + h.character} className="entry">
-                        <button
-                          className="ui tool"
-                          onClick={() => session.current?.jump(h)}
-                        >
-                          Line {h.line + 1} · Column {h.character + 1}
-                        </button>
-                        <Goal goals={h.goals} plain={plain} />
-                      </div>
-                    ))}
-                  </>
+                  <Goal goals={v.step!.goals} plain={plain} />
                 )}
               </div>
               <div className="messages">
@@ -417,8 +392,8 @@ function App() {
           <>
             <p>
               Click after <code>by</code> or a tactic to see the local goal.
-              History records positions you inspect in this revision. Plain text
-              shows Lean’s original goal strings.
+              Trace lists steps in the selected proof in source order. Click a
+              step to inspect it. Plain text shows Lean’s original goal strings.
             </p>
             <p>
               Edits save automatically. Ctrl+S saves immediately. Download keeps

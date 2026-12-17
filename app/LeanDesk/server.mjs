@@ -1,3 +1,4 @@
+import { Trace } from './trace.mjs'
 import { createServer } from 'node:http'
 import {
   readFileSync,
@@ -24,6 +25,7 @@ const types = {
 export function makeDesk(dir = root) {
   const file = join(dir, 'Practice', 'Workspace.lean')
   const lean = new Lean(dir, file)
+  const trace = new Trace(lean)
   const read = () => readFileSync(file, 'utf8').replace(/\r\n?/g, '\n')
   let engine = 'Lean 4'
   let engineProblem = ''
@@ -114,6 +116,7 @@ export function makeDesk(dir = root) {
       if (path === '/api/load') return json({ ...status, text })
       if (path === '/api/status') return json(status)
       if (path === '/api/restart') {
+        trace.close()
         lean.stop('Restart requested')
         detect()
         return json({ ok: true })
@@ -141,7 +144,7 @@ export function makeDesk(dir = root) {
         if (text !== arg.text) save(arg.text)
         return json({ digest: sha(arg.text) })
       }
-      if (path === '/api/goal') {
+      if (path === '/api/goal' || path === '/api/trace') {
         const { line, character } = arg
         if (
           ![line, character].every((n) => Number.isSafeInteger(n) && n >= 0) ||
@@ -150,7 +153,10 @@ export function makeDesk(dir = root) {
           return json({ error: 'Invalid cursor position' }, 400)
         let state
         try {
-          state = await lean.inspect(text, { line, character })
+          state =
+            path === '/api/trace'
+              ? await trace.at(text, { line, character })
+              : await lean.inspect(text, { line, character })
         } catch (e) {
           return json({ error: engineProblem || e.message }, 503)
         }
@@ -162,7 +168,10 @@ export function makeDesk(dir = root) {
       json({ error: e.message }, 500)
     }
   })
-  server.on('close', () => lean.stop())
+  server.on('close', () => {
+    trace.close()
+    lean.stop()
+  })
   return { server, lean }
 }
 if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

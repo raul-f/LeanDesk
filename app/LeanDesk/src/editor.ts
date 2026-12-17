@@ -87,10 +87,10 @@ m.languages.registerCompletionItemProvider('lean4', {
     }
   },
 })
-export function palette(dark: boolean, trace: boolean) {
+export function palette(dark: boolean) {
   const css = getComputedStyle(document.documentElement)
   const c = (k: string) => css.getPropertyValue('--' + k).trim()
-  const name = (trace ? 'trace' : 'folio') + (dark ? 'night' : 'day')
+  const name = 'folio' + (dark ? 'night' : 'day')
   m.editor.defineTheme(name, {
     base: dark ? 'vs-dark' : 'vs',
     inherit: true,
