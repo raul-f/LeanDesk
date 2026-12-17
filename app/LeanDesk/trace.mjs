@@ -104,10 +104,11 @@ export class Trace {
     this.parser.close()
     this.cache = null
   }
-  async at(text, point) {
+  async at(text, point, signal) {
     const lean = this.lean
     const version = lean.version
     const guard = () => {
+      signal?.throwIfAborted()
       if (lean.synced !== text || version !== lean.version || !lean.child)
         throw new Error('Proof has changed.')
     }
@@ -161,18 +162,24 @@ export class Trace {
               ? next.start
               : s.end
           const row = lean
-            .request('$/lean/plainGoal', {
-              textDocument: { uri: lean.uri },
-              position: pos,
-            })
+            .request(
+              '$/lean/plainGoal',
+              {
+                textDocument: { uri: lean.uri },
+                position: pos,
+              },
+              signal,
+            )
             .then((r) => ({
               ...pos,
               source,
               lineStart: s.start.line,
               goals: r?.goals ?? null,
             }))
-          cache.steps.set(s, row)
-          row.catch(() => cache.steps.delete(s))
+          row.then(
+            (value) => cache.steps.set(s, value),
+            () => {},
+          )
           return row
         }),
       )

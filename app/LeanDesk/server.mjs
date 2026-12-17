@@ -1,20 +1,15 @@
 import { Trace } from './trace.mjs'
 import { createServer } from 'node:http'
-import {
-  readFileSync,
-  writeFileSync,
-  renameSync,
-  unlinkSync,
-  existsSync,
-} from 'node:fs'
-import { randomUUID, createHash } from 'node:crypto'
+import { readFileSync, existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { openWorkspace, validate, app as root } from './workspace.mjs'
 import { join, resolve, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn, execFile } from 'node:child_process'
 import { Lean } from './lean.mjs'
 
-const root = fileURLToPath(new URL('.', import.meta.url))
-const sha = (text) => createHash('sha256').update(text).digest('hex')
+if (process.platform === 'win32')
+  process.env.PATH = join(homedir(), '.elan', 'bin') + ';' + process.env.PATH
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -22,11 +17,12 @@ const types = {
   '.ttf': 'font/ttf',
   '.woff': 'font/woff',
 }
-export function makeDesk(dir = root) {
-  const file = join(dir, 'Practice', 'Workspace.lean')
+export function makeDesk(dir = join(root, '..', 'LeanDesk-data'), source) {
+  const store = openWorkspace(dir, source)
+  const { file } = store
+  dir = store.dir
   const lean = new Lean(dir, file)
   const trace = new Trace(lean)
-  const read = () => readFileSync(file, 'utf8').replace(/\r\n?/g, '\n')
   let engine = 'Lean 4'
   let engineProblem = ''
   function detect() {
@@ -45,17 +41,6 @@ export function makeDesk(dir = root) {
     )
   }
   detect()
-  function save(text) {
-    const temp = file + '.' + randomUUID() + '.tmp'
-    try {
-      writeFileSync(temp, text, { flag: 'wx', flush: true })
-      renameSync(temp, file)
-    } finally {
-      try {
-        unlinkSync(temp)
-      } catch {}
-    }
-  }
   const server = createServer(async (req, res) => {
     const json = (v, status = 200) => {
       if (res.writableEnded || res.destroyed) return
@@ -96,94 +81,121 @@ export function makeDesk(dir = root) {
         req.headers['content-type'] !== 'application/json'
       )
         return json({}, 403)
-      let data = ''
+      let data = '',
+        size = 0
       req.setEncoding('utf8')
       for await (const block of req) {
+        size += Buffer.byteLength(block)
+        if (size > 6100000) return json({ error: 'Worksheet too large' }, 413)
         data += block
-        if (data.length > 2100000)
-          return json({ error: 'Worksheet too large' }, 413)
       }
-      const arg = JSON.parse(data)
-      const text = read(),
-        digest = sha(text)
+      let arg
+      try {
+        arg = JSON.parse(data)
+      } catch {
+        return json({ error: 'Malformed JSON' }, 400)
+      }
+      if (!arg || typeof arg !== 'object' || Array.isArray(arg))
+        return json({ error: 'Expected JSON object' }, 400)
       const status = {
-        digest,
+        workspace: store.id,
         engine,
         online: !!lean.child,
         generation: lean.generation,
+        token: lean.token,
         problem: engineProblem || lean.problem,
       }
-      if (path === '/api/load') return json({ ...status, text })
-      if (path === '/api/status') return json(status)
+      if (path === '/api/load') return json({ ...status, ...store.load() })
+      if (arg.workspace !== store.id)
+        return json(
+          {
+            error:
+              'The workspace has changed. Download your draft before reloading.',
+          },
+          409,
+        )
+      if (path === '/api/status')
+        return json({ ...status, digest: store.load().digest })
+      if (path === '/api/history') return json(store.history())
+      if (path === '/api/revision')
+        return json({ text: store.revision(arg.name) })
+      if (path === '/api/save')
+        return json({ digest: await store.save(arg.base, arg.text) })
       if (path === '/api/restart') {
         trace.close()
         lean.stop('Restart requested')
         detect()
         return json({ ok: true })
       }
-      if (arg.base !== digest) {
-        if (path === '/api/save' && arg.text === text) return json({ digest })
-        return json(
-          {
-            error:
-              'File changed on disk. Keep a copy of your draft before reloading.',
-          },
-          409,
-        )
-      }
-      if (path === '/api/save') {
-        if (
-          typeof arg.text !== 'string' ||
-          arg.text.length > 1000000 ||
-          arg.text.includes('\r')
-        )
-          return json(
-            { error: 'Use a worksheet of up to one million characters.' },
-            400,
+      const ctrl = new AbortController()
+      res.on('close', () => {
+        if (!res.writableFinished) ctrl.abort()
+      })
+      const signal = ctrl.signal
+      try {
+        if (path === '/api/sync')
+          return json({
+            ...(await lean.sync(validate(arg.text), signal)),
+            engine,
+          })
+        if (['/api/goal', '/api/trace', '/api/diagnostics'].includes(path)) {
+          if (!lean.child)
+            return json({ error: 'Lean disconnected. Reconnecting…' }, 503)
+          if (!arg.token || arg.token !== lean.token)
+            return json({ error: 'Superseded' }, 412)
+          if (path === '/api/diagnostics')
+            return json(await lean.query(arg.token, null, signal))
+          const { line, character } = arg
+          if (
+            ![line, character].every(
+              (n) => Number.isSafeInteger(n) && n >= 0,
+            ) ||
+            character > (lean.synced.split('\n')[line]?.length ?? -1)
           )
-        if (text !== arg.text) save(arg.text)
-        return json({ digest: sha(arg.text) })
-      }
-      if (path === '/api/goal' || path === '/api/trace') {
-        const { line, character } = arg
-        if (
-          ![line, character].every((n) => Number.isSafeInteger(n) && n >= 0) ||
-          character > (text.split('\n')[line]?.length ?? -1)
-        )
-          return json({ error: 'Invalid cursor position' }, 400)
-        let state
-        try {
-          state =
-            path === '/api/trace'
-              ? await trace.at(text, { line, character })
-              : await lean.inspect(text, { line, character })
-        } catch (e) {
-          return json({ error: engineProblem || e.message }, 503)
+            return json({ error: 'Invalid cursor position' }, 400)
+          const point = { line, character }
+          const result =
+            path === '/api/goal'
+              ? await lean.query(arg.token, point, signal)
+              : await trace.at(lean.synced, point, signal)
+          if (arg.token !== lean.token)
+            return json({ error: 'Superseded' }, 412)
+          return json(result)
         }
-        if (sha(read()) !== digest) return json({ error: 'Superseded' }, 409)
-        return json({ ...state, engine, digest })
+      } catch (e) {
+        if (
+          e.message === 'Superseded' ||
+          signal.aborted ||
+          (arg.token && lean.token && arg.token !== lean.token)
+        )
+          return json({ error: 'Superseded' }, 412)
+        return json({ error: engineProblem || e.message }, e.status || 503)
       }
       return json({}, 404)
     } catch (e) {
-      json({ error: e.message }, 500)
+      json({ error: e.message }, e.status || 500)
     }
   })
   server.on('close', () => {
     trace.close()
     lean.stop()
   })
-  return { server, lean }
+  return { server, lean, file }
 }
-if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { server, lean } = makeDesk()
-  const preview = process.argv.includes('--preview')
-  const flag = process.argv.indexOf('--port')
-  const port = Number(
-    flag >= 0
-      ? process.argv[flag + 1]
-      : preview
-        ? process.env.PORT || 4173
-        : 8765,
+export function launch() {
+  const option = (name) => {
+    const i = process.argv.indexOf(name)
+    if (i < 0) return undefined
+    const v = process.argv[i + 1]
+    if (!v || v.startsWith('--')) throw Error('Missing value for ' + name)
+    return v
+  }
+  const port = Number(option('--port') || 8765)
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw Error('Invalid port')
+  const { server, lean, file } = makeDesk(
+    option('--data') || process.env.LEANDESK_DATA,
+    option('--import'),
   )
   server.on('error', (err) => {
     console.error(
@@ -201,7 +213,7 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
       'Learning Lean  |  ' +
         url +
         '\nEditing ' +
-        join(root, 'Practice', 'Workspace.lean') +
+        file +
         '\nKeep this window open. Press Ctrl+C to stop.',
     )
     if (process.argv.includes('--open') && process.platform === 'win32') {
@@ -222,4 +234,13 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     server.closeAllConnections()
   }
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, shutdown)
+}
+
+if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    launch()
+  } catch (err) {
+    console.error(err.message)
+    process.exitCode = 1
+  }
 }

@@ -40,13 +40,19 @@ export function Timeline({ step, plain, jump, issues }: Props) {
   const selected = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!step) return
+    const controller = new AbortController()
+    setData(undefined)
     let cancelled = false
     setError('')
-    api<Trace>('trace', {
-      base: step.base,
-      line: step.line,
-      character: step.character,
-    })
+    api<Trace>(
+      'trace',
+      {
+        token: step.token,
+        line: step.line,
+        character: step.character,
+      },
+      controller.signal,
+    )
       .then((r) => {
         if (!cancelled) setData(r)
       })
@@ -58,6 +64,7 @@ export function Timeline({ step, plain, jump, issues }: Props) {
       })
     return () => {
       cancelled = true
+      controller.abort()
     }
   }, [step])
   useEffect(() => {

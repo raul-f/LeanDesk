@@ -1,37 +1,54 @@
-# Learning Lean · Desktop prototype 0.2
+# Learning Lean · LeanDesk 0.3
 
-This private, single-user browser editor works with one worksheet on your computer. The browser UI is bundled. You can use it without installing any npm packages.
+A private, local, single-user Lean worksheet with Folio's Goal and Trace views. Use Node 22 or later and Lean via Elan. The bundled frontend works without a build. The first launch may need to download Lean 4.37.0. Use trusted Lean code only. It runs with your account's permissions. Keep the server on this computer.
 
-## Updating from 0.1
+## Upgrade from 0.2 on Windows
 
-Wait for **Saved**, close the old tab and stop the old launcher with Ctrl+C. Extract this release into its own **LeanDesk-0.2** folder. To continue your work, copy **Practice/Workspace.lean** from 0.1 into the new **Practice** folder, replacing only the bundled example. Keep your original copy as a backup. The bundled example also lives in tests/Example.lean. Start the new Start.cmd. The prerequisites are unchanged.
-
-## Start on Windows
-
-1. Extract the entire ZIP into a new writable folder, for example inside Documents. Keep later releases in separate folders to protect your work.
-2. Have [Node.js 22 or later](https://nodejs.org/en/download) and [Lean via Elan](https://lean-lang.org/install/) installed. If you use the Lean VS Code extension, finish its setup guide first. Elan reads the included lean-toolchain file. The first launch may download Lean 4.37.0.
-3. Double-click Start.cmd and leave the console open. If the browser stays closed, open [the workspace](http://127.0.0.1:8765/). Use one tab.
-4. To stop, wait for **Saved**, then press Ctrl+C in the console. The file stays in Practice/Workspace.lean.
-
-If you prefer PowerShell, open it inside the extracted LeanDesk-0.2 folder and run
+1. Wait for **Saved** in 0.2. Download a spare copy, close its tab and press Ctrl+C in the old terminal.
+2. Extract the archive beside the old installation. Keep both directories. In this example they are named `LeanDesk` and `LeanDesk-0.3` under the same parent directory.
+3. Open PowerShell inside `LeanDesk-0.3` where you see `package.json`. The first command installs the TypeScript definitions and other development dependencies for VS Code. The second copies the old worksheet into a fresh workspace and opens it.
 
 ~~~powershell
-.\Start.cmd
+npm.cmd ci --include=dev
+npm.cmd start -- --import "..\LeanDesk\Practice\Workspace.lean" --open
 ~~~
 
-To diagnose setup or launch manually, use the same folder and run
+Use the actual path to the old worksheet if its folder has a different name. Import reads UTF-8 and normalizes line endings to LF. It leaves the original untouched. Import refuses to replace an existing worksheet. If you started with the example by accident, use a separate data folder as described below or copy your old text into the editor after checking what is currently open.
+
+## Everyday use
+
+Start in the new app folder. For a fresh installation with the example, begin here.
 
 ~~~powershell
-$env:Path = "$env:USERPROFILE\.elan\bin;$env:Path"
-node --version
-lean --version
-lean Practice/Workspace.lean
-node server.mjs --open
+npm.cmd start -- --open
 ~~~
 
-If port 8765 is busy, use `node server.mjs --port 8766 --open`. If Elan reports a missing toolchain, use `elan toolchain install leanprover/lean4:v4.37.0`.
+Or run `npm start` and open [the local workspace](http://127.0.0.1:8765/). Automatic browser opening is Windows-only. The optional Windows shortcut is `Start.cmd`. Use one tab and one server per workspace. Wait for **Saved**, then press Ctrl+C in the terminal to stop.
 
-## First minute
+The terminal prints the worksheet path. The default is **../LeanDesk-data/Practice/Workspace.lean** relative to the application directory. Later app releases extracted beside this one can reuse that directory. The app seeds an empty installation with `tests/Example.lean`. It will refuse to silently recreate a missing worksheet in a previously initialized workspace.
+
+To select another dedicated workspace, use the same data directory on each launch. You can combine --data and --import on the first launch. In PowerShell, this example also sets the location for subsequent npm commands in the same terminal.
+
+~~~powershell
+$env:LEANDESK_DATA = 'D:\LeanDesk-data'
+npm.cmd start -- --open
+~~~
+
+An explicit `--data "D:\LeanDesk-data"` takes priority over the environment. Choose a dedicated directory outside the application. LeanDesk creates its own Lake configuration and toolchain file there if absent. Keep this folder separate from your course repository. The app leaves STATUS.md alone.
+
+## Saving and recovery
+
+- **Saved** refers to disk. **Checking file…** refers to diagnostics. Cursor goals can arrive while diagnostics are pending. Moving the cursor cancels an obsolete goal query. Editing replaces the in-memory document and cancels old queries. This works independently of autosave.
+- The worksheet saves about 350 ms after typing pauses. Ctrl+S requests an immediate save. Each replacement archives the previous text in `.history`. History keeps the latest 30 versions plus up to 30 earlier half-hour checkpoints. These are local copies on the same disk. Keep independent backups of important work.
+- **History** previews previous versions. **Download copy** exports the selected text. **Restore copy** asks for confirmation, replaces the buffer, and requests a save. You can undo a restore. The previous saved version is archived during replacement.
+- Browser drafts are stored per workspace and tab until acknowledged by the server. Reopen the same address, port and browser profile after a failure. If a different draft survives, History opens with a preview. Restore, download, discard or close to decide later. Private browsing, storage limits, clearing site data or moving the workspace may prevent recovery. A draft contains your local source in plain text.
+- If another editor changes the worksheet, save pauses on a detected mismatch. Download your buffer first, reload the disk copy and reconcile the texts. Avoid simultaneous writers. Digest checks and short file locks reduce conflicts but cannot fully coordinate arbitrary external editors.
+- If the terminal closes, restart the app with the same data directory and keep the original tab. If Lean stalls, try moving the cursor or **Restart Lean**. Goals time out after 45 seconds and diagnostics after five minutes. A slow query is cancelled individually. Startup failures and a crashed process can require reconnection. Trace is an auxiliary parser and can be unavailable while Goal works.
+- If a crash leaves a persistent “Workspace busy” error, download unsaved work, stop every LeanDesk process using this workspace, then remove only the leftover `.saving` file in the data directory. If the worksheet itself is missing, use `--import` with a known-good .lean file from `.history` or your own backup.
+
+## Try the example
+
+These line numbers apply to a fresh example. An imported worksheet keeps its own content.
 
 - Place the cursor at the end of line 6 after **by**. Then move to the end of lines 7 and 8. Watch the left input change from a to b. The last rewrite should leave no goals. In **Trace**, the three proof states appear together without visiting each line. Click any step to move the cursor to its proof state.
 - Delete the final bracket. Wait for the diagnostic, then undo with Ctrl+Z. **Restart Lean** should reconnect without resetting the document.
@@ -46,22 +63,28 @@ If port 8765 is busy, use `node server.mjs --port 8766 --open`. If Elan reports 
 - A compound tactic or a focused branch can occupy one row. When a focused branch finishes, the row can point to the start of the next tactic to show the remaining goals. Select inside a nested `by` to see its own steps. For very long proofs the display follows the cursor in a window of up to 80 rows.
 - Incomplete syntax, custom macros and imported tactic grammars can cause missing steps. If in doubt, inspect **Goal**, **Plain text** and **Messages**. A local “No goals” message does not rule out errors or placeholders in the file.
 
-## Using your own work
-
-Replace the example in the editor with a trusted exercise. All edits, including incomplete proofs, autosave to **Practice/Workspace.lean** in this extracted folder. The original example remains in tests/Example.lean. Download keeps a separate copy. Copy work you want to retain into your course repository. This app does not modify your course files or STATUS.md.
-
-Use trusted Lean code only. The language server runs with your local account's permissions and can execute code. Keep the server local. This prototype lacks isolation for guests and should never be exposed to the network.
-
-Saving is independent of Lean. If Lean stops responding, requests time out after 45 seconds and the client retries. Restart Lean retries immediately. If the console closes, reopen Start.cmd and keep the original tab. If another tab or editor changes the file, saving pauses on a detected conflict. Download your draft before using Reload disk copy. Session recovery depends on browser storage. Keep backups.
-
 ## Scope and verification
 
 The application uses Monaco, React and TypeScript, plus a Node.js bridge to Lean's language server. The custom Infoview presents Lean's plain goals and file diagnostics. Highlighting of source tokens is approximate. Plain text preserves Lean's goal strings. No goals at one position does not certify the whole worksheet. Review warnings, assumptions and the statement.
 
 This build supports standard Lean and Std. It has no Mathlib dependency, semantic completion, official Infoview widgets, a full execution tree of compound tactics, general expression differences, LaTeX conversion, multi-file navigation or remote access. The hypotheses and variables share a collapsible section. The worksheet limit is one million UTF-16 units.
 
-The included theorem states that equalities a = b and b = c give equal images of a and c under the composition of any two functions of the stated types. The check used Lean 4.37.0 on Linux. The example compiled and `#print axioms map_chain` reported no axioms. The 0.1 Windows launcher is unchanged. Trace was tested on Linux with Lean 4.37.0.
+Lean 4.37.0 checked the example on Linux. It states that equalities a = b and b = c give equal images of a and c under the composition of the two functions. The proof uses the two hypotheses directly. The command `#print axioms map_chain` reported no axioms.
 
 ## Development
 
-The shipped app uses only Node built-ins at runtime plus the installed Lean executable. Run `node --test tests/server.test.mjs` to exercise the real language server on disposable copies. To rebuild the bundled UI, run `npm ci`, `npx tsc --noEmit` and `npm run build`. See THIRD-PARTY.txt and the embedded font licenses.
+Run the following in the app directory. Use `npm.cmd` in Windows PowerShell if script execution policy blocks `npm`.
+
+~~~sh
+npm ci --include=dev
+npm run check
+npm run build
+npm test
+npm run dev
+~~~
+
+- **check** type-checks the frontend and checks JavaScript syntax for Node modules and tests. Restart the VS Code TypeScript server if it still reports missing React types after installation.
+- **build** regenerates dist and third-party notices. Font licenses are embedded in fonts.css.
+- **test** runs the Node tests with temporary data directories. It needs the pinned Lean toolchain. The tests include real Lean goals, Trace, diagnostics, restarts, an intentionally slow command and simulated Windows sharing errors. The included GitHub Actions workflow targets Windows and Linux when the application is the repository root. It has not been run on a hosted Windows runner here.
+- **dev** starts the same server on port 8765. Stop the regular server first. Node watches imported backend modules. esbuild watches the frontend, styles and HTML. Refresh after saving to see frontend changes. Worksheet edits never trigger an application restart. Restart dev manually after changing the Lean parser source. Run `npm run dev -- --port 8766` to change ports.
+- **Windows smoke check**. In a disposable --data folder with spaces, test --open, Ctrl+S, Goal, Trace, History restore, Restart Lean and Ctrl+C. Restart with the same --data folder and verify persistence. Run the test suite before using a new build for important work.

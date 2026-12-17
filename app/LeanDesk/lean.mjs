@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 
@@ -9,6 +10,11 @@ export class Lean {
     this.uri = pathToFileURL(file).href
     this.pending = new Map()
     this.seq = 0
+    this.ready = null
+    this.synced = null
+    this.info = null
+    this.messages = []
+    this.token = null
     this.version = 0
     this.generation = 0
     this.child = null
@@ -19,6 +25,7 @@ export class Lean {
     this.child = null
     this.ready = null
     this.synced = null
+    this.token = null
     this.problem = reason
     this.messages = []
     for (const p of this.pending.values()) p.reject(new Error(reason))
@@ -47,24 +54,46 @@ export class Lean {
       'Content-Length: ' + Buffer.byteLength(body) + '\r\n\r\n' + body,
     )
   }
-  request(method, params) {
+  request(method, params, signal, timeout = 45000) {
+    signal?.throwIfAborted()
     const id = ++this.seq
     return new Promise((resolve, reject) => {
-      this.send({ id, method, params })
+      const cleanup = () => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', abort)
+        this.pending.delete(id)
+      }
+      const cancel = (reason) => {
+        if (!this.pending.has(id)) return
+        cleanup()
+        this.send({ method: '$/cancelRequest', params: { id } })
+        reject(reason)
+      }
+      const abort = () => cancel(new Error('Superseded'))
       const timer = setTimeout(
-        () => this.stop('Lean timed out. Reconnecting…'),
-        45000,
+        () =>
+          cancel(
+            Object.assign(
+              new Error('Lean request timed out. Move the cursor or retry.'),
+              { status: 504 },
+            ),
+          ),
+        timeout,
       )
       this.pending.set(id, {
+        method,
+        cancel,
         resolve: (v) => {
-          clearTimeout(timer)
+          cleanup()
           resolve(v)
         },
         reject: (e) => {
-          clearTimeout(timer)
+          cleanup()
           reject(e)
         },
       })
+      signal?.addEventListener('abort', abort, { once: true })
+      this.send({ id, method, params })
     })
   }
   receive(m) {
@@ -170,11 +199,15 @@ export class Lean {
       })
     return this.ready
   }
-  async inspect(text, position) {
+  async sync(text, signal) {
     const ready = this.start()
     await ready
+    signal?.throwIfAborted()
     if (this.ready !== ready) throw new Error('Lean restarted')
     if (this.synced !== text) {
+      for (const req of this.pending.values())
+        req.cancel(new Error('Superseded'))
+      this.token = randomUUID()
       const version = ++this.version
       this.messages = []
       const doc = { uri: this.uri, version }
@@ -190,22 +223,26 @@ export class Lean {
         })
       this.synced = text
     }
-    const version = this.version
-    const params = { textDocument: { uri: this.uri }, position }
-    const [result] = await Promise.all([
-      this.request('$/lean/plainGoal', params),
-      this.request('textDocument/waitForDiagnostics', {
-        uri: this.uri,
-        version,
-      }),
-    ])
-    if (version !== this.version || ready !== this.ready)
-      throw new Error('Superseded')
-    return {
-      goals: result?.goals ?? null,
-      messages: this.messages,
-      generation: this.generation,
-      version: this.info?.version,
-    }
+    return { token: this.token, generation: this.generation }
+  }
+  async query(token, position, signal) {
+    if (!token || token !== this.token) throw new Error('Superseded')
+    const textDocument = { uri: this.uri }
+    const result = position
+      ? await this.request(
+          '$/lean/plainGoal',
+          { textDocument, position },
+          signal,
+        )
+      : await this.request(
+          'textDocument/waitForDiagnostics',
+          { uri: this.uri, version: this.version },
+          signal,
+          300000,
+        )
+    if (token !== this.token) throw new Error('Superseded')
+    return position
+      ? { goals: result?.goals ?? null }
+      : { messages: this.messages }
   }
 }

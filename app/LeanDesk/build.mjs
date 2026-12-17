@@ -1,7 +1,29 @@
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
+import { build, context } from 'esbuild'
 import { mkdirSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs'
 mkdirSync('dist', { recursive: true })
-await build({
+const assets = ['index.html', 'fonts.css', 'style.css']
+const options = {
+  plugins: [
+    {
+      name: 'folio-assets',
+      setup(b) {
+        b.onStart(() => {
+          for (const f of assets) copyFileSync('src/' + f, 'dist/' + f)
+        })
+        b.onLoad({ filter: /main\.tsx$/ }, ({ path }) => ({
+          contents: readFileSync(path, 'utf8'),
+          loader: 'tsx',
+          watchFiles: assets.map((f) => resolve('src', f)),
+        }))
+        b.onEnd((result) => {
+          if (!result.errors.length)
+            console.log('Folio built. Refresh the page after saving your work.')
+        })
+      },
+    },
+  ],
   entryPoints: {
     app: 'src/main.tsx',
     'editor.worker':
@@ -16,9 +38,14 @@ await build({
   legalComments: 'eof',
   jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"' },
-})
-for (const f of ['index.html', 'fonts.css', 'style.css'])
-  copyFileSync('src/' + f, 'dist/' + f)
+}
+export async function watchUI() {
+  const ctx = await context(options)
+  await ctx.rebuild()
+  await ctx.watch()
+  return ctx
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) await build(options)
 const notices = [
   'react/LICENSE',
   'react-dom/LICENSE',

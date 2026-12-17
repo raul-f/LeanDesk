@@ -30,6 +30,9 @@ test('live worksheet', async (t) => {
     rmSync(dir, { force: true, recursive: true, maxRetries: 4 })
   })
   const url = 'http://127.0.0.1:' + server.address().port
+  let workspace,
+    token,
+    buffer = original
   async function post(action, body = {}, expect = 200, headers = {}) {
     const r = await fetch(url + '/api/' + action, {
       method: 'POST',
@@ -38,16 +41,26 @@ test('live worksheet', async (t) => {
         'Content-Type': 'application/json',
         ...headers,
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ workspace, ...body }),
     })
     const v = await r.json()
     assert.equal(r.status, expect, JSON.stringify(v))
     return v
   }
-  let { digest: base } = await post('load')
-  const state = (line, character) => post('goal', { base, line, character })
+  const opened = await post('load')
+  workspace = opened.workspace
+  let base = opened.digest
+  const state = async (line, character) => {
+    token = (await post('sync', { text: buffer })).token
+    const [goal, diag] = await Promise.all([
+      post('goal', { token, line, character }),
+      post('diagnostics', { token }),
+    ])
+    return { ...goal, ...diag }
+  }
   async function save(text) {
     base = (await post('save', { base, text })).digest
+    buffer = text
   }
   await t.test(
     'reject foreign origin, form post and non-public files',
@@ -57,7 +70,8 @@ test('live worksheet', async (t) => {
       assert.equal((await fetch(url + '/server.mjs')).status, 404)
     },
   )
-  const timeline = (line, character) => post('trace', { base, line, character })
+  const timeline = (line, character) =>
+    post('trace', { token, line, character })
   await t.test(
     'Trace indexes an entire proof from one cursor position, in source order',
     async () => {
@@ -199,11 +213,61 @@ test('live worksheet', async (t) => {
       assert.deepEqual((await state(7, 9)).goals, [])
     },
   )
+  await t.test(
+    'live goals and diagnostics can inspect unsaved changes without writing to disk',
+    async () => {
+      const before = readFileSync(f, 'utf8')
+      const { token } = await post('sync', {
+        text: original.replace('rw [h₂]', 'sorry'),
+      })
+      assert.match(
+        (await post('goal', { token, line: 6, character: 9 })).goals[0],
+        /g \(f b\)/,
+      )
+      const result = await post('diagnostics', { token })
+      assert.ok(result.messages.some((x) => x.message.includes('sorry')))
+      assert.equal(readFileSync(f, 'utf8'), before)
+      await post('sync', { text: original })
+      await post('diagnostics', { token }, 412)
+    },
+  )
+  await t.test(
+    'earlier goal arrives while a later command is still checking',
+    async () => {
+      const text =
+        'import Lean.Elab.Command\n' +
+        original +
+        '\nrun_cmd do IO.sleep 2500\n#check Nat\n'
+      const { token } = await post('sync', { text })
+      const generation = lean.generation
+      let complete = false
+      const pending = post('diagnostics', { token }).then((r) => {
+        complete = true
+        return r
+      })
+      const r = await post('goal', { token, line: 7, character: 9 })
+      assert.match(r.goals[0], /g \(f b\)/)
+      assert.equal(complete, false)
+      assert.ok((await pending).messages.some((x) => x.message.includes('Nat')))
+      assert.equal(lean.generation, generation)
+    },
+  )
+  await t.test('history is limited to the open workspace', async () => {
+    const rows = await post('history')
+    assert.ok(rows.length > 0)
+    assert.ok(
+      (await post('revision', { name: rows.at(-1).name })).text === original,
+    )
+    await post('revision', { name: '../lean-toolchain' }, 404)
+    await post('history', { workspace: 'other' }, 409)
+    await post('sync', { text: 12 }, 400)
+  })
   await t.test('stale revisions never overwrite a changed file', async () => {
     writeFileSync(f, '-- external')
     await post('save', { base, text: original }, 409)
-    await post('goal', { base, line: 0, character: 0 }, 409)
-    await post('trace', { base, line: 0, character: 0 }, 409)
+    await post('save', { workspace: 'other', base, text: 'discard' }, 409)
+    await post('goal', { token: 'obsolete', line: 0, character: 0 }, 412)
+    await post('trace', { token: 'obsolete', line: 0, character: 0 }, 412)
     assert.equal(readFileSync(f, 'utf8'), '-- external')
   })
 })

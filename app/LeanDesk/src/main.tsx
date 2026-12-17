@@ -1,3 +1,4 @@
+import { History } from './History'
 import { Timeline } from './Timeline'
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -115,6 +116,7 @@ function App() {
     session = useRef<ReturnType<typeof start> | null>(null),
     modal = useRef<HTMLDialogElement>(null)
   const [v, set] = useState(initial),
+    [history, setHistory] = useState(false),
     [fatal, setFatal] = useState(''),
     [notice, say] = useState(''),
     [manual, show] = useState('')
@@ -124,6 +126,7 @@ function App() {
     api('load')
       .then((f) => {
         session.current = start(box.current!, f, set)
+        if (session.current.drafts.length) setHistory(true)
       })
       .catch((e) => setFatal(e.message))
   }, [])
@@ -144,7 +147,7 @@ function App() {
       v.step.goals === null
         ? 'Outside tactic proof'
         : v.step.goals.join('\n\n') || 'No goals',
-      'Messages',
+      v.checking ? 'Messages · ' + v.checking : 'Messages',
       ...v.messages.map(
         (m) =>
           (['', 'Error', 'Warning', 'Info', 'Hint'][m.severity] || 'Message') +
@@ -168,6 +171,9 @@ function App() {
   const location =
     'Ln ' + (v.point.line + 1) + ', Col ' + (v.point.character + 1)
   const ready = !!v.step && !v.problem
+  useEffect(() => {
+    document.title = (v.dirty ? '• ' : '') + 'Workspace.lean · Learning Lean'
+  }, [v.dirty])
   const errors = v.messages.filter((d) => d.severity === 1).length
   const warnings = v.messages.filter((d) => d.severity === 2).length
   return (
@@ -215,17 +221,15 @@ function App() {
               {v.engine} ·{' '}
               {fatal
                 ? 'Unavailable'
-                : v.conflict
-                  ? 'Paused'
-                  : v.problem
-                    ? 'Offline'
-                    : ready
-                      ? 'Connected'
-                      : 'Checking…'}
+                : v.problem
+                  ? 'Check paused'
+                  : ready
+                    ? 'Connected'
+                    : 'Checking…'}
             </span>
             <button
               className="ui tool"
-              disabled={!session.current || v.conflict}
+              disabled={!session.current}
               onClick={() => session.current?.restart()}
             >
               <I n="restart" />
@@ -233,9 +237,9 @@ function App() {
             </button>
           </div>
         </div>
-        {(v.problem || fatal) && (
+        {(v.problem || fatal || v.storageError) && (
           <div className="banner" role="alert">
-            {fatal || v.problem}{' '}
+            {fatal || [v.storageError, v.problem].filter(Boolean).join(' ')}{' '}
             {fatal ? (
               <button
                 className="ui tool"
@@ -250,9 +254,7 @@ function App() {
               >
                 Reload disk copy
               </button>
-            ) : (
-              <span>Retrying automatically.</span>
-            )}
+            ) : null}
           </div>
         )}
         <div className="desk">
@@ -262,18 +264,30 @@ function App() {
                 <I n="file" />
                 Workspace.lean
               </strong>
-              <button
-                className="ui tool"
-                disabled={!session.current}
-                onClick={() => download(session.current!.ed.getValue())}
-              >
-                <I n="save" />
-                Download
-              </button>
+              <div className="row">
+                <button
+                  className="ui tool"
+                  disabled={!session.current}
+                  onClick={() => setHistory(true)}
+                >
+                  History{v.recovery ? ' (' + v.recovery + ')' : ''}
+                </button>
+                <button
+                  className="ui tool"
+                  disabled={!session.current}
+                  onClick={() => download(session.current!.ed.getValue())}
+                >
+                  <I n="save" />
+                  Download
+                </button>
+              </div>
             </div>
             <div id="code" ref={box} />
             <div className="rail">
-              <small className={v.dirty || v.conflict ? 'alarm' : 'ok'}>
+              <small
+                aria-live="polite"
+                className={v.dirty || v.conflict ? 'alarm' : 'ok'}
+              >
                 {v.saved}
               </small>
               <small>{location}</small>
@@ -311,7 +325,7 @@ function App() {
             </div>
             <div className="scroll">
               <div className="state">
-                {layout === 'Trace' && !fatal && !v.problem && !v.dirty ? (
+                {layout === 'Trace' && !fatal && ready ? (
                   <Timeline
                     step={v.step}
                     plain={plain}
@@ -330,9 +344,12 @@ function App() {
               </div>
               <div className="messages">
                 <strong>Messages</strong>
-                {ready && (
-                  <small>
-                    {errors} errors · {warnings} warnings
+                {v.checking ? (
+                  <small role="status">{v.checking}</small>
+                ) : (
+                  <small role="status">
+                    {errors} {errors === 1 ? 'error' : 'errors'} · {warnings}{' '}
+                    {warnings === 1 ? 'warning' : 'warnings'}
                   </small>
                 )}
                 {v.messages.map((m, i) => (
@@ -397,8 +414,9 @@ function App() {
             </p>
             <p>
               Edits save automatically. Ctrl+S saves immediately. Download keeps
-              a separate copy. Only open code you trust. Lean runs locally with
-              your account’s permissions.
+              a separate copy. History lets you preview and restore prior saves.
+              Only open code you trust. Lean runs locally with your account’s
+              permissions.
             </p>
             <p>
               Try <code>\forall</code>, <code>\r</code> or <code>\_1</code>{' '}
@@ -412,6 +430,14 @@ function App() {
           </>
         )}
       </dialog>
+      {history && session.current && (
+        <History
+          session={session.current}
+          locked={v.dirty || v.conflict}
+          download={download}
+          close={() => setHistory(false)}
+        />
+      )}
       {notice && (
         <div id="toast" role="status">
           {notice}

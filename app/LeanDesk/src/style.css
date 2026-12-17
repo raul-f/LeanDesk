@@ -14,7 +14,7 @@
   --violet: #884390;
   --blue: #255aae;
   --rust: #a14a22;
-  --gutter: #718087;
+  --gutter: #63747b;
   --line: #c3d4cf;
   --font: clamp(1rem, 1.28vw, 1.25rem);
   --shadow: 0 3px 8px #19332904, 0 15px 35px #19332905;
@@ -677,4 +677,38 @@ dialog h2 {
 }
 .timeline .ctx {
   font-size: 1rem;
+}
+dialog.history {
+  width: min(660px, 94vw);
+  max-width: 94vw;
+}
+.history select,
+.history textarea {
+  width: 100%;
+  margin: 16px 0 0;
+  background: var(--sub);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+}
+.history textarea {
+  font:
+    15px/1.65 Source,
+    monospace;
+  height: min(38vh, 320px);
+  margin-bottom: 12px;
+}
+.history .row {
+  flex-wrap: wrap;
+}
+.history .restore {
+  color: var(--card);
+  background: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
 }

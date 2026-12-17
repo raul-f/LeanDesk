@@ -1,23 +1,29 @@
 import { create, mark, type Point, type Msg } from './editor'
-export type Step = Point & { base: string; goals: string[] | null }
+export type Step = Point & { token: string; goals: string[] | null }
 export type View = {
   point: Point
   step?: Step
   messages: Msg[]
   saved: string
+  checking: string
   problem: string
+  storageError: string
   engine: string
   conflict: boolean
   dirty: boolean
+  recovery: number
 }
 export const initial: View = {
   point: { line: 0, character: 0 },
   messages: [],
   saved: 'Opening…',
+  checking: 'Checking file…',
   problem: '',
+  storageError: '',
   engine: 'Lean 4',
   conflict: false,
   dirty: false,
+  recovery: 0,
 }
 type Reply = {
   text: string
@@ -27,65 +33,113 @@ type Reply = {
   online: boolean
   goals: string[] | null
   messages: Msg[]
+  workspace: string
+  token: string
 }
 class Conflict extends Error {}
+class Superseded extends Error {}
+let workspace = ''
 export async function api<T = Reply>(
   name: string,
   body: object = {},
+  signal?: AbortSignal,
 ): Promise<T> {
+  const timeout = AbortSignal.timeout(
+    name === 'diagnostics'
+      ? 310000
+      : ['sync', 'goal', 'trace'].includes(name)
+        ? 65000
+        : 6500,
+  )
   const r = await fetch('/api/' + name, {
     method: 'POST',
-    body: JSON.stringify(body),
+    body: JSON.stringify({ workspace, ...body }),
     headers: { 'Content-Type': 'application/json', 'X-Lean-Desk': '1' },
-    signal: AbortSignal.timeout(
-      name === 'goal' || name === 'trace' ? 50000 : 6000,
-    ),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   })
   const v = await r.json()
-  if (!r.ok) throw r.status === 409 ? new Conflict(v.error) : new Error(v.error)
+  if (!r.ok) {
+    if (r.status === 409) throw new Conflict(v.error)
+    if (r.status === 412) throw new Superseded(v.error)
+    throw new Error(v.error)
+  }
   return v
 }
 function explain(err: unknown) {
   return err instanceof TypeError
-    ? 'Local server unavailable. Restart the launcher.'
+    ? 'Local server unavailable. Check the terminal.'
     : String((err as Error).message).slice(-500)
 }
-const key = 'desk.pending'
-function stash(text?: string, base?: string) {
-  try {
-    if (text == null) sessionStorage.removeItem(key)
-    else sessionStorage.setItem(key, JSON.stringify({ base, text }))
-  } catch {}
-}
+export type Draft = { key: string; text: string; base: string; time: number }
 export function start(
   el: HTMLElement,
   first: Reply,
   update: (v: View) => void,
 ) {
+  workspace = first.workspace
+  if (!workspace) throw Error('Open the 0.3 server and refresh.')
   let base = first.digest,
     disk = first.text,
-    view = { ...initial, engine: first.engine },
-    epoch = 0,
-    saving = false,
-    waiting = false,
-    lastGen = -1
-  let timer = 0,
+    view = { ...initial, engine: first.engine }
+  let saving = false,
+    beat = false,
     retry = 0,
-    attempt = 0,
-    beat = false
+    saveTimer = 0,
+    syncTimer = 0,
+    goalTimer = 0
+  let token = '',
+    generation = -1,
+    disconnected = false
+  let documentRequest = new AbortController(),
+    cursorRequest = new AbortController()
   function emit(p: Partial<View>) {
     view = { ...view, ...p }
     update(view)
   }
-  let draft: undefined | { base: string; text: string }
+  const prefix = 'desk.draft.' + workspace + '.',
+    own = prefix + crypto.randomUUID()
+  const drafts: Draft[] = []
   try {
-    draft = JSON.parse(sessionStorage.getItem(key) || 'null')
-  } catch {}
-  if (draft?.text === disk) {
-    draft = undefined
-    stash()
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(prefix)) continue
+      const d = JSON.parse(localStorage.getItem(key) || 'null')
+      if (typeof d?.text === 'string' && d.text === disk) {
+        localStorage.removeItem(key)
+        continue
+      }
+      if (typeof d?.text === 'string' && d.text !== disk)
+        drafts.push({ ...d, key })
+    }
+    drafts.sort((a, b) => b.time - a.time)
+  } catch {
+    emit({
+      storageError: 'Browser recovery unavailable. Keep a downloaded copy.',
+    })
   }
-  const ed = create(el, draft?.text ?? disk, () => schedule(0))
+  let restoring: Draft | undefined
+  function forget(draft: Draft) {
+    const current = localStorage.getItem(draft.key)
+    if (current && JSON.parse(current).time === draft.time)
+      localStorage.removeItem(draft.key)
+    const index = drafts.indexOf(draft)
+    if (index >= 0) drafts.splice(index, 1)
+    emit({ recovery: drafts.length })
+  }
+  function stash(text?: string) {
+    try {
+      if (text === undefined) localStorage.removeItem(own)
+      else
+        localStorage.setItem(
+          own,
+          JSON.stringify({ base, text, time: Date.now() }),
+        )
+    } catch {
+      emit({
+        storageError: 'Browser recovery unavailable. Keep a downloaded copy.',
+      })
+    }
+  }
+  const ed = create(el, disk, () => void save())
   const pos = (): Point => {
     const p = ed.getPosition()!
     return { line: p.lineNumber - 1, character: p.column - 1 }
@@ -96,111 +150,165 @@ export function start(
     ed.revealPositionInCenterIfOutsideViewport(p)
     ed.focus()
   }
-  function invalidate() {
-    epoch++
-    waiting = false
-    clearTimeout(timer)
-    clearTimeout(retry)
-    mark(ed, [])
-    emit({ point: pos(), step: undefined, messages: [], problem: '' })
-  }
-  function conflict() {
-    invalidate()
+  function conflict(e: Error) {
+    clearTimeout(saveTimer)
     emit({
       saved: 'Saving paused',
       conflict: true,
-      problem:
-        'The file changed on disk. Download this buffer before reloading the disk copy.',
+      storageError: e.message + ' Download your draft before reloading.',
     })
   }
-  function schedule(delay = 130) {
-    if (view.conflict) return
-    invalidate()
-    timer = window.setTimeout(check, delay)
+  function planSave(delay: number) {
+    clearTimeout(saveTimer)
+    if (!view.conflict) saveTimer = window.setTimeout(save, delay)
   }
-  function again(e: unknown) {
-    emit({ problem: explain(e) })
-    retry = window.setTimeout(
-      check,
-      Math.min(10000, 1000 * 2 ** Math.min(attempt++, 4)),
-    )
-  }
-  async function check() {
-    if (view.conflict || saving || waiting) return
-    const value = ed.getValue()
-    if (value !== disk) {
-      saving = true
-      emit({ saved: 'Saving…' })
-      try {
-        const r = await api('save', { base, text: value })
-        base = r.digest
-        disk = value
-        if (ed.getValue() === disk) {
-          stash()
-          emit({ saved: 'Saved', dirty: false })
-        } else stash(ed.getValue(), base)
-      } catch (e) {
-        if (e instanceof Conflict) conflict()
-        else {
-          emit({ saved: 'Unsaved' })
-          again(e)
-        }
-        return
-      } finally {
-        saving = false
-      }
-      if (ed.getValue() !== disk) {
-        schedule(25)
-        return
-      }
-    } else if (view.dirty) {
-      stash()
-      emit({ saved: 'Saved', dirty: false })
-    }
-    if (view.conflict) return
-    const token = epoch,
-      point = pos()
-    waiting = true
-    emit({ problem: '', point })
+  // Serialize writes. An acknowledged save may already be behind the editor.
+  async function save() {
+    if (saving || view.conflict) return
+    clearTimeout(saveTimer)
+    const text = ed.getValue()
+    saving = true
     try {
-      const r = await api('goal', { base, ...point })
-      if (epoch !== token || r.digest !== base) return
-      const step = { ...point, base, goals: r.goals }
-      attempt = 0
-      lastGen = r.generation
-      mark(ed, r.messages)
-      emit({
-        step,
-        messages: r.messages,
-        engine: r.engine,
-        problem: '',
-      })
+      if (text !== disk) {
+        emit({ saved: 'Saving…' })
+        const r = await api('save', { text, base })
+        disk = text
+        base = r.digest
+      }
+      if (restoring && restoring.text === disk) {
+        try {
+          forget(restoring)
+        } catch {
+          /* Keep the original draft if storage is unavailable. */
+        }
+        restoring = undefined
+      }
+      retry = 0
+      if (ed.getValue() === disk) {
+        stash()
+        emit({
+          saved: 'Saved',
+          dirty: false,
+          storageError: view.storageError.startsWith('Browser')
+            ? view.storageError
+            : '',
+        })
+      } else {
+        stash(ed.getValue())
+        planSave(30)
+      }
     } catch (e) {
-      if (token === epoch) {
-        if (e instanceof Conflict) conflict()
-        else again(e)
+      if (e instanceof Conflict) conflict(e)
+      else {
+        emit({ saved: 'Unsaved', storageError: explain(e) + ' Retrying save.' })
+        planSave(Math.min(10000, 800 * 2 ** retry++))
       }
     } finally {
-      if (token === epoch) waiting = false
+      saving = false
     }
   }
-  function edited() {
-    const text = ed.getValue()
-    stash(text, base)
-    emit({
-      dirty: true,
-      saved: view.conflict ? 'Saving paused' : 'Unsaved',
-    })
-    schedule(250)
+  function failed(e: unknown) {
+    if (e instanceof Conflict) {
+      conflict(e)
+      return
+    }
+    if (e instanceof Superseded) {
+      emit({
+        problem: 'Proof state changed. Move the cursor to refresh.',
+        step: undefined,
+      })
+      token = ''
+      return
+    }
+    emit({ problem: explain(e), step: undefined })
   }
-  const sample =
+  function requestGoal(delay = 95) {
+    cursorRequest.abort()
+    cursorRequest = new AbortController()
+    clearTimeout(goalTimer)
+    const { signal } = cursorRequest,
+      point = pos()
+    emit({ step: undefined, point, problem: '' })
+    if (!token) return
+    const current = token
+    goalTimer = window.setTimeout(async () => {
+      try {
+        const r = await api('goal', { token: current, ...point }, signal)
+        if (!signal.aborted && current === token)
+          emit({ step: { ...point, token: current, goals: r.goals } })
+      } catch (e) {
+        if (!signal.aborted) failed(e)
+      }
+    }, delay)
+  }
+  async function diagnostics(current: string, signal: AbortSignal) {
+    try {
+      const r = await api('diagnostics', { token: current }, signal)
+      if (signal.aborted || current !== token) return
+      mark(ed, r.messages)
+      emit({ messages: r.messages, checking: '' })
+    } catch (e) {
+      if (signal.aborted) return
+      if (e instanceof Conflict) conflict(e)
+      emit({
+        checking:
+          e instanceof Superseded
+            ? 'Check interrupted.'
+            : 'Check incomplete. ' + explain(e),
+      })
+    }
+  }
+  function sync(delay = 0) {
+    documentRequest.abort()
+    cursorRequest.abort()
+    clearTimeout(syncTimer)
+    clearTimeout(goalTimer)
+    documentRequest = new AbortController()
+    const { signal } = documentRequest
+    token = ''
+    mark(ed, [])
+    emit({
+      step: undefined,
+      point: pos(),
+      messages: [],
+      checking: 'Checking file…',
+      problem: '',
+    })
+    syncTimer = window.setTimeout(async () => {
+      try {
+        const r = await api('sync', { text: ed.getValue() }, signal)
+        if (signal.aborted) return
+        token = r.token
+        generation = r.generation
+        disconnected = false
+        emit({ engine: r.engine })
+        void diagnostics(token, signal)
+        requestGoal(0)
+      } catch (e) {
+        if (!signal.aborted) {
+          failed(e)
+          emit({ checking: 'Check incomplete.' })
+          disconnected = !(e instanceof Conflict || e instanceof Superseded)
+        }
+      }
+    }, delay)
+  }
+  if (
     /^-- Equality under composition\n/.test(disk) &&
     disk.split('\n')[6]?.trim() === 'rw [h₁]'
-  if (sample && !draft) jump({ line: 6, character: disk.split('\n')[6].length })
+  )
+    jump({ line: 6, character: disk.split('\n')[6].length })
   else ed.focus()
-  ed.onDidChangeModelContent(edited)
+  ed.onDidChangeModelContent(() => {
+    stash(ed.getValue())
+    emit({ dirty: true, saved: view.conflict ? 'Saving paused' : 'Unsaved' })
+    planSave(350)
+    sync(175)
+  })
   ed.onDidChangeCursorPosition(() => {
-    if (!view.conflict) schedule(view.dirty ? 250 : 105)
+    if (!token && (view.problem || view.checking === 'Check incomplete.'))
+      sync()
+    else requestGoal()
   })
   window.addEventListener('beforeunload', (e) => {
     if (view.dirty || saving) {
@@ -209,59 +317,79 @@ export function start(
     }
   })
   window.setInterval(async () => {
-    if (beat || view.conflict || view.dirty || saving || waiting || !view.step)
-      return
+    if (beat || view.conflict) return
     beat = true
-    const token = epoch
+    const previous = base,
+      request = documentRequest
     try {
       const s = await api('status')
-      if (token !== epoch) return
-      if (s.digest !== base) {
-        conflict()
+      if (previous === base && !saving && !view.dirty && s.digest !== base) {
+        conflict(new Conflict('The worksheet changed on disk.'))
         return
       }
-      if (!s.online || s.generation !== lastGen) {
-        schedule(0)
+      if (request !== documentRequest) return
+      if (
+        disconnected ||
+        (!s.online && !!view.problem) ||
+        (token && (!s.online || s.generation !== generation))
+      ) {
+        disconnected = false
+        sync()
       } else if (s.engine !== view.engine) emit({ engine: s.engine })
     } catch (e) {
-      if (epoch === token) {
-        invalidate()
-        again(e)
+      if (e instanceof Conflict) conflict(e)
+      else if (request === documentRequest) {
+        disconnected = true
+        emit({
+          problem: explain(e),
+          step: undefined,
+          checking: 'Check interrupted.',
+        })
       }
     } finally {
       beat = false
     }
   }, 2200)
-  if (draft) {
-    emit({ dirty: true })
-    if (draft.base !== base) conflict()
-    else edited()
-  } else {
-    emit({ saved: 'Saved' })
-    schedule(0)
-  }
+  emit({ saved: 'Saved', recovery: drafts.length })
+  sync()
   return {
     ed,
     jump,
+    drafts,
+    forget,
+    restore: (text: string, draft?: Draft) => {
+      if (view.dirty || view.conflict || saving) return false
+      restoring = draft
+      ed.pushUndoStop()
+      ed.executeEdits('history', [
+        { range: ed.getModel()!.getFullModelRange(), text },
+      ])
+      ed.pushUndoStop()
+      void save()
+      return true
+    },
     restart: async () => {
-      if (view.conflict) return
-      invalidate()
-
+      documentRequest.abort()
+      cursorRequest.abort()
+      clearTimeout(goalTimer)
+      clearTimeout(syncTimer)
+      token = ''
+      emit({ step: undefined, problem: '', checking: 'Restarting…' })
       try {
         await api('restart')
-        schedule(0)
+        sync()
       } catch (e) {
-        again(e)
+        failed(e)
+        disconnected = true
       }
     },
     reload: () => {
       if (
         !confirm(
-          'Discard the current buffer and reload Practice/Workspace.lean from disk?',
+          'Reload the worksheet from disk? Download any unsaved work first.',
         )
       )
         return
-      stash()
       emit({ dirty: false })
       location.reload()
     },
