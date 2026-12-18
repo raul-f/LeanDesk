@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import {
   constants,
   copyFileSync,
@@ -18,11 +18,9 @@ import { app } from '../paths'
 import { acquireSaveLock } from './saveLock'
 import { worksheet, type SaveKind } from '@leandesk/shared'
 
+import { sha } from '../digest'
+import { problem } from '../problem'
 export { app }
-export const sha = (text: string | Buffer) =>
-  createHash('sha256').update(text).digest('hex')
-export const problem = (status: number, message: string) =>
-  Object.assign(new Error(message), { status })
 export function validate(text: unknown) {
   const parsed = worksheet.safeParse(text)
   if (!parsed.success)

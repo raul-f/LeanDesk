@@ -14,9 +14,9 @@ Trace locates steps using Lean syntax and obtains proof states from the live ser
 
 ## Distinguish recovery from permanent work
 
-The current file is authoritative in 0.6.1. Temporary drafts, revision history and permanent solutions have different lifetimes. The first two exist today. A future saved solution must survive ordinary checkpoint pruning. Require a deliberate recovery path for existing files, retained history and unsaved drafts before changing storage.
+Alpha 1 continues to save one file with digest checks, a lock and atomic replacement. The [0.7 design](DESIGN-0.7.md) selects Compose PostgreSQL as the sole persistent authority at cutover. Start fresh and leave 0.6.1 work untouched. No legacy migration is required.
 
-The current save path uses a base digest, exclusive lock, temporary file and recheck before replacement. Preserve conflict detection, honest save acknowledgements and recoverability when designing database operations. PostgreSQL is the planned database. Its precise responsibilities, deployment and failure behavior remain open.
+Playground persistence supports resuming experiments. Session history, emergency drafts, Trash and backups have separate lifetimes. Long-term lesson records remain in ChatGPT until Curriculum. Keep stable document identity, conflict checks and honest acknowledgement across the storage change.
 
 ## Protect work across switches
 

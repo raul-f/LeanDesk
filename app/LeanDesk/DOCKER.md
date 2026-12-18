@@ -1,4 +1,4 @@
-# LeanDesk 0.6.1 · Docker on a personal computer
+# LeanDesk 0.7.0-alpha.1 · Docker on a personal computer
 
 The first Docker milestone runs the compiled client, server, Lean language server and Trace parser in one Linux container. Native development and the existing npm launcher remain available. The app is still for one trusted user on the host machine. PostgreSQL and remote access remain separate milestones.
 

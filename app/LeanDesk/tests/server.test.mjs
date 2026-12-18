@@ -419,3 +419,34 @@ test('project imports work without direct Lean discovery of Lake', async (t) => 
     [],
   )
 })
+
+test('document routes await asynchronous reads without filesystem paths', async (t) => {
+  const { routes } = await import('../server/src/api/routes.ts')
+  const { WorkspaceProcesses } = await import('../server/src/lean/processes.ts')
+  const processes = new WorkspaceProcesses()
+  t.after(() => processes.drain())
+  const store = {
+    id: 'example',
+    load: async () => ({ text: 'current', digest: 'rev1' }),
+    revision: async (name) => name + ' content',
+    history: async () => [{ name: 'old', time: 1, bytes: 11 }],
+  }
+  const dispatch = routes(
+    store,
+    { processes, root: process.cwd() },
+    { prepare() {} },
+  )
+  const request = (route, body = {}) =>
+    dispatch(
+      '/api/' + route,
+      { workspace: store.id, ...body },
+      new AbortController().signal,
+    )
+  const opened = await request('load')
+  assert.equal(opened.text, 'current')
+  assert.equal((await request('status')).digest, 'rev1')
+  const [row] = await request('history')
+  assert.deepEqual(await request('revision', { name: row.name }), {
+    text: 'old content',
+  })
+})

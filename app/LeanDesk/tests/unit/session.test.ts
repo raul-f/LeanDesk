@@ -59,6 +59,7 @@ function worksheet(mathlib: 'ready' | 'missing' = 'missing') {
   const write = vi
     .fn<(body: Input<'save'>) => Promise<{ digest: string }>>()
     .mockResolvedValue({ digest: 'd1' })
+  const restart = vi.fn().mockResolvedValue({ ok: true })
   const status = vi.fn().mockResolvedValue(opening)
   const goal = vi.fn().mockResolvedValue({ goals: ['current'] })
   let syncs = 0
@@ -68,6 +69,8 @@ function worksheet(mathlib: 'ready' | 'missing' = 'missing') {
         return { token: 'v' + ++syncs, generation: 1, engine: 'Lean' }
       case 'save':
         return write(body)
+      case 'restart':
+        return restart()
       case 'status':
         return status()
       case 'goal':
@@ -84,6 +87,8 @@ function worksheet(mathlib: 'ready' | 'missing' = 'missing') {
   dispose = session.dispose
   return {
     selectEnvironment: session.selectEnvironment,
+    restart: session.restart,
+    restartReply: restart,
     write,
     status,
     goal,
@@ -202,4 +207,46 @@ it('switches the Lean environment without losing drafts or rescheduling a pendin
     kind: 'auto',
   })
   expect(w.view.saved).toBe('Saved')
+})
+
+it('keeps the save deadline across a restart and ignores stale restart failures', async () => {
+  const w = worksheet()
+  const reply = Promise.withResolvers<{ ok: boolean }>()
+  w.restartReply.mockReturnValueOnce(reply.promise)
+  w.edit('draft')
+  await tick(200)
+  const restarting = w.restart()
+  w.edit('newer')
+  await tick(180)
+  expect(w.view.step?.goals).toEqual(['current'])
+  reply.reject(new TypeError('stale restart'))
+  await restarting
+  expect(w.view.problem).toBe('')
+  expect(w.view.step?.goals).toEqual(['current'])
+  await tick(1319)
+  expect(w.write).not.toHaveBeenCalled()
+  await tick(1)
+  expect(w.write).toHaveBeenCalledWith({
+    text: 'newer',
+    base: 'd0',
+    kind: 'auto',
+  })
+})
+
+it('restarts checking without losing a pending manual save', async () => {
+  const w = worksheet()
+  const pending = Promise.withResolvers<{ digest: string }>()
+  w.write.mockReturnValueOnce(pending.promise)
+  w.edit('pending')
+  w.save()
+  await w.restart()
+  await tick(10)
+  expect(w.view.step?.goals).toEqual(['current'])
+  expect(w.view.dirty).toBe(true)
+  expect(w.drafts.size).toBe(1)
+  pending.resolve({ digest: 'ok' })
+  await tick(10)
+  expect(w.view.saved).toBe('Saved')
+  expect(w.drafts.size).toBe(0)
+  expect(w.write).toHaveBeenCalledTimes(1)
 })

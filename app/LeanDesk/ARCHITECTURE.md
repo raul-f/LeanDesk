@@ -1,20 +1,20 @@
-# LeanDesk 0.6.1 · Architecture
+# LeanDesk 0.7.0-alpha.1 · Architecture
 
 The app serves one trusted local worksheet. Run npm from the LeanDesk application directory. npm workspaces link three packages under one lockfile.
 
 | Directory | Responsibility |
 |---|---|
-| client | Vite, React and Monaco. App composes the editor and the Goal, Trace and History components. Shared Folio colors live in styles/tokens.css, and History and Trace use CSS Modules. |
-| client/src/services | api.ts validates replies and classifies conflicts. session.ts manages cursor events, autosave, recovery, diagnostics, cancellation and reconnection. |
+| client | Vite, React and Monaco. App owns appearance, header and help. The Playground component composes the editor, Goal, Trace and History. Its useWorksheet hook owns opening and teardown. Shared Folio colors live in styles/tokens.css, and History and Trace use CSS Modules. |
+| client/src/services | session.ts binds Monaco and one status poll to document.ts (text, save queue, revision), checking.ts (Lean requests and cancellation), drafts.ts (emergency copies) and preferences.ts (local preferences). api.ts validates replies. |
 | shared/src/protocol.ts | Zod request and response schemas and the TypeScript types derived from them. |
-| server/src | The Node HTTP listener checks the host, origin and content type. api/routes.ts validates requests and dispatches all eleven endpoints. Storage and Lean processes have separate modules. |
+| server/src | The Node HTTP listener checks the host, origin and content type. api/routes.ts validates requests and dispatches all eleven endpoints. Routes accept the WorksheetStore interface for synchronous or asynchronous reads. Only startup wires the filesystem implementation to Lean paths. |
 | lean | TraceIndex.lean identifies source ranges. The language server supplies actual proof states. |
 | tests | Vitest for session timing, request errors, schema and display rules, Node tests for Lean and storage, Playwright for the complete application. |
 
 ## Editing and checking
 
 1. The server loads the current file and returns the workspace identity and disk digest. The client can offer earlier drafts for that workspace.
-2. Edits update local recovery storage immediately and start independent timers for Lean sync (175 ms) and disk autosave (1.5 seconds). Each write supplies the last acknowledged disk digest, new text and save kind.
+2. Monaco reports its current text to the document service. Edits update local recovery storage immediately and start independent timers for Lean sync (175 ms) and disk autosave (1.5 seconds). Each write supplies the last acknowledged disk digest, new text and save kind.
 3. A sync reply carries a token for that in-memory version. Goal, Trace, hover and file diagnostic queries use the token. Monaco requests Lean’s textDocument/hover on demand. A cancelled hover or empty response leaves the Infoview unchanged. Cursor motion cancels obsolete goal queries. New document versions invalidate old results.
 4. A superseded query returns HTTP 412. A conflicting disk state returns 409 and pauses saving. The file store rechecks the digest before replacing a file and samples the previous text under the save lock. Autosave archives it only if no revision has been written in the last ten seconds. Manual saves and restores always archive text they replace.
 5. Core starts the Trace parser in the background. Mathlib starts it on demand. Its cache stores positions for one document. Only the current server session supplies goals. The editor can display a goal while Trace or whole-file checks are pending.

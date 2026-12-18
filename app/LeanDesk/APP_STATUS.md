@@ -1,23 +1,19 @@
 # LeanDesk · Application status
 
-**17 December 2026 · 0.6.1 stable · 0.6 closed.** Next is [0.7, Workspace and persistence](ROADMAP.md). Start with design. No database, migration or multi-worksheet feature has shipped. This file tracks software releases. The course keeps its own progress record.
+**18 December 2026 · 0.7.0-alpha.1 · Last stable 0.6.1.** The [approved design](DESIGN-0.7.md) defines the rest of 0.7. This status tracks software releases only.
 
-## What works
+## Current behavior
 
-One local Playground with the Folio interface, light and dark modes, Monaco, Lean hover, Unicode input, comment shortcuts, Goal, Trace, diagnostics, Copy, Download, browser recovery and bounded history. The native and Docker launchers can share the same saved worksheet. Run one server per data directory. [README](README.md) covers commands and recovery. [Docker](DOCKER.md) covers the mounts and tests.
+One local worksheet, disk history, emergency browser drafts, Folio, Goal, Trace, hover and optional Mathlib. Existing launchers and the environment selector remain in place. No database setup yet. See the [README](README.md) for the isolated smoke test.
 
-Core is the default. Optional Mathlib 4.37.0 matches Lean 4.37.0. In 0.6.0 a successful native Windows setup could be followed by an editor reporting `unknown module prefix 'Mathlib'` with only Lean's built-in search path. The 0.6.1 server starts Mathlib through `lake serve`. Rebuild after applying the fix. Existing installations are reusable.
+The application shell and Playground now have separate components. The session connects Monaco to independent document and checking services. Draft recovery and preferences use separate adapters. The HTTP layer can await a store without knowing its paths. See [Architecture](ARCHITECTURE.md).
 
-## Verification at release
+## Verification
 
-- On Linux the affected suite reproduced all six failures with automatic Lake discovery disabled, then passed all six checks under the same conditions with the fix. The count includes the parent group. Type checking, build, 20 unit tests, 34 Node tests and the targeted browser environment-switch test passed on 0.6.1.
-- The user reported passing automated checks after the fix, including Mathlib on native Windows and Docker, and successful manual tests with selective and full imports. These are field results. The development runner did not execute Windows or Docker Engine.
-- One open performance observation concerns `full library and restart back in Core` in `tests/mathlib.test.mjs`. A native Windows run took 310.6 seconds, Docker about 31 seconds. Interactive full import took only a few seconds in the reported session. The test also waits for diagnostics, Goal, Trace, hover, restart, Core verification and rejection of a stale token. If the delay recurs, time the phases separately and record cold versus repeat runs. Cause unknown. No 0.6.2 planned.
+On Linux with Node 24.24.0 and Lean 4.37.0, type checking and the production build passed. The dependency tree came from a matching 0.6.1 lockfile. The new lockfile passed an offline npm ci dry run. Tests passed across 28 unit cases, 35 Node checks, 20 example worksheets, four reconnect checks, 16 Chromium cases and the Mathlib suite (six reported checks including its parent). The browser environment switch also passed with Mathlib installed. Mathlib used the local 4.37.0 cache.
 
-## Where to resume
+Windows and Docker remain unverified for this alpha. The user reported both working on 0.6.1. Retain the earlier performance question for beta. Full import and restart took about 311 seconds in a Windows test versus about 31 seconds in Docker, with fast interactive Windows imports. Compare cold and repeat runs by phase before attributing the difference.
 
-1. Read [Decisions](DECISIONS.md) and [Architecture](ARCHITECTURE.md). Trace a save from `client/src/services/session.ts` through `shared/src/protocol.ts` and `server/src/api/routes.ts` to `server/src/storage/workspace.ts`.
-2. Propose how to keep a solution, move on in the Playground, then find and reopen either version after a restart. Decide where the authoritative text lives, how to migrate reversibly and what happens if PostgreSQL is unavailable.
-3. Before a storage change, establish tests against disposable copies. Include simultaneous edits, a switch during a save, interrupted migration and restoration from backup. Keep real worksheets out of fixtures.
+## Next increment
 
-Update this page when the release baseline, evidence, outstanding risks or next action changes. Replace obsolete status rather than accumulating a changelog.
+Alpha 2 introduces Compose PostgreSQL, isolated tests, schema initialization and launchers. Start with a fresh database and leave old worksheets, history and drafts untouched. Include setup instructions for Windows without a host PostgreSQL installation. Keep the course files outside the application patch.

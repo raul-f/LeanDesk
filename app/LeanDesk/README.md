@@ -1,4 +1,4 @@
-# Learning Lean · LeanDesk 0.6.1
+# Learning Lean · LeanDesk 0.7.0-alpha.1
 
 A private, single-user Lean worksheet with Folio's Goal and Trace views. Choose Docker Compose or native Node and Lean. Both use the same local worksheet and history by default. **Run one server per data folder.** Use trusted Lean code only.
 
@@ -17,37 +17,20 @@ Wait for **Saved** and close the browser tab before running `docker compose down
 
 [DOCKER.md](DOCKER.md) covers the first build, optional isolated verification, data location, custom ports, troubleshooting and switching launchers.
 
-## Applying the 0.6.1 patch
+## Installing Alpha 1 over 0.6.1
 
-Start with 0.6.0. Wait for **Saved**, close the tab and stop the running server. From the Git root on Windows, with the application in app/LeanDesk, run the following in PowerShell.
+Use the 0.6.1 handover baseline, including the application documentation. Stop the running server and apply the incremental patch from the Git root. Rebuild with the Docker command above or the native instructions below. Existing Mathlib installations remain usable.
 
-~~~powershell
-$patch = Join-Path $HOME 'Downloads\LeanDesk-0.6.0-to-0.6.1.patch'
-git apply --check --ignore-space-change --directory=app/LeanDesk "$patch"
-if ($LASTEXITCODE -eq 0) {
-  git apply --ignore-space-change --directory=app/LeanDesk "$patch"
-}
-~~~
+This checkpoint keeps the single file, history, launchers and environment selector. PostgreSQL, new launchers and tabs are scheduled in the [0.7 design](DESIGN-0.7.md). There is no database setup in Alpha 1.
 
-If LeanDesk itself is the Git root, omit both directory options. After a successful update, open the app folder. Rebuild using the Docker quick start above or run the native build below. Reuse the existing data folder without importing your worksheet again.
-
-### Upgrading from 0.6.0 with Mathlib already installed
-
-Keep your existing Mathlib installation. For the native launcher, run `npm.cmd run build` followed by `npm.cmd run test:mathlib`. This release starts the Mathlib language server through Lake, which supplies its executable and project search paths even if Lean cannot find Lake independently. A successful installation followed by `unknown module prefix 'Mathlib'` with only Lean’s built-in library in the search path is a reason to check the running build before considering a repair.
-
-## Upgrade from 0.2 on Windows
-
-1. Wait for **Saved** in 0.2. Download a spare copy, close its tab and press Ctrl+C in the old terminal.
-2. Place the new source folder beside the old installation. Keep both directories. In this example they are named `LeanDesk` and `LeanDesk-0.6.1` under the same parent directory.
-3. Open PowerShell inside `LeanDesk-0.6.1` where you see `package.json`. The first command installs the TypeScript definitions and other development dependencies for VS Code. The next builds the app. The last command copies the old worksheet into a fresh workspace and opens it.
+For a quick isolated check, run the following from the application folder after building with Node and installing Lean.
 
 ~~~powershell
-npm.cmd ci --include=dev
-npm.cmd run build
-npm.cmd start -- --import "..\LeanDesk\Practice\Workspace.lean" --open
+$trial = Join-Path $env:TEMP ("LeanDesk-alpha1-" + [guid]::NewGuid())
+npm.cmd start -- --data "$trial" --open
 ~~~
 
-Use the actual path to the old worksheet if its folder has a different name. Import reads UTF-8 and normalizes line endings to LF. It leaves the original untouched. Import refuses to replace an existing worksheet. If you started with the example by accident, use a separate data folder as described below or copy your old text into the editor after checking what is currently open.
+Edit the example with a harmless comment and save. Switch Goal and Trace, restart Lean and confirm that the comment survives refresh. Open History and preview the previous version. Stop with Ctrl+C.
 
 ## Everyday use with the native launcher
 

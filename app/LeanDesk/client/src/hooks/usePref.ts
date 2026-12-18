@@ -1,20 +1,13 @@
 import { useState } from 'react'
-export function preference(k: string, fallback: string) {
-  try {
-    return localStorage.getItem('desk.' + k) || fallback
-  } catch {
-    return fallback
-  }
-}
-export function usePref(key: string, def: string) {
-  const [v, set] = useState(() => preference(key, def))
+import { preference, setPreference } from '../services/preferences'
+
+export function usePref(key: string, fallback: string) {
+  const [value, setValue] = useState(() => preference(key, fallback))
   return [
-    v,
-    (x: string) => {
-      set(x)
-      try {
-        localStorage.setItem('desk.' + key, x)
-      } catch {}
+    value,
+    (next: string) => {
+      setValue(next)
+      setPreference(key, next)
     },
   ] as const
 }

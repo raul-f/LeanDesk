@@ -62,3 +62,9 @@ export async function api<K extends Route>(
   if (name === 'load' && data && 'workspace' in data) workspace = data.workspace
   return data
 }
+
+export function explain(err: unknown) {
+  return err instanceof TypeError
+    ? 'Local server unavailable. Check the terminal.'
+    : String((err as Error).message).slice(-500)
+}

@@ -1,5 +1,6 @@
 import { requests, type Route, type Input, type Output } from '@leandesk/shared'
-import { openWorkspace, problem } from '../storage/workspace'
+import type { WorksheetStore } from '../storage/store'
+import { problem } from '../problem'
 import { Lean } from '../lean/lean'
 import { Trace } from '../lean/trace'
 import { installation, pointer } from '../../../scripts/environment.mjs'
@@ -12,11 +13,7 @@ type Handlers = {
     signal: AbortSignal,
   ) => Output<K> | Promise<Output<K>>
 }
-export function routes(
-  store: ReturnType<typeof openWorkspace>,
-  lean: Lean,
-  trace: Trace,
-) {
+export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
   let engine = 'Lean 4',
     engineProblem = ''
   function detect() {
@@ -56,8 +53,8 @@ export function routes(
     return { text, point: { line, character } }
   }
   const handlers: Handlers = {
-    load() {
-      const data = store.load()
+    async load() {
+      const data = await store.load()
       if (!lean.project) trace.prepare()
       return {
         ...status(),
@@ -70,11 +67,11 @@ export function routes(
         container: process.env.LEANDESK_CONTAINER === '1',
       }
     },
-    status() {
-      return { ...status(), digest: store.load().digest }
+    async status() {
+      return { ...status(), digest: (await store.load()).digest }
     },
     history: () => store.history(),
-    revision: ({ name }) => ({ text: store.revision(name) }),
+    revision: async ({ name }) => ({ text: await store.revision(name) }),
     async save({ base, text, kind }) {
       return { digest: await store.save(base, text, kind) }
     },

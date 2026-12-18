@@ -1,7 +1,7 @@
 import { splitGoal } from '../infoview/goalText'
 import { useEffect, useState, useRef } from 'react'
 import { api } from '../../services/api'
-import type { Step } from '../../services/session'
+import type { Step } from '../../services/checking'
 import type { Point, Output } from '@leandesk/shared'
 import { I } from '../../components/art'
 import styles from './Timeline.module.css'

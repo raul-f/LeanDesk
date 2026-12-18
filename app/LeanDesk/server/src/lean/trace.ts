@@ -12,7 +12,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { sha } from '../storage/workspace'
+import { sha } from '../digest'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 

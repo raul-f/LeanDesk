@@ -6,21 +6,14 @@ The immediate goal is to learn and write Lean every day. The longer goal is to f
 |---|---|---|
 | 0.5 · Portability and stabilization | Native and Docker launchers, worksheet reliability and editor refinements | Complete |
 | 0.6 · Mathematical infrastructure | Optional pinned Mathlib, Lake integration and import-aware Trace | Complete at 0.6.1 |
-| 0.7 · Workspace and persistence | PostgreSQL integration, multiple worksheets, lasting solutions and recovery with automatic organization | Approved next, design open |
+| 0.7 · Workspace and persistence | Multiple worksheets, PostgreSQL, Folio settings, recovery and portability | Alpha 1, in progress |
 | 0.8 · Development environment | Improve editor and Lean language tools before building the curriculum | Approved direction, feature list open |
 
-## 0.7 · A solution worth keeping
+## 0.7 · Workspace and persistence
 
-Today the learner replaces one exercise with the next. Older revisions eventually disappear. A learner should be able to keep a proof, continue experimenting freely and retrieve the proof months later without naming directories or managing files.
+Open a new worksheet, switch back to the first, and resume either after restart. Retain closed worksheets temporarily and offer portable archives. Start the database fresh. Permanent mathematical collections and learning records belong to later work.
 
-**Proposed acceptance scenario for design review**
-
-1. Start with an existing 0.6.1 worksheet, history and an unsaved browser draft. Acknowledge or recover that draft without silently replacing disk content.
-2. Keep a first solution. Change or replace the working proof, then keep an alternative. Both remain available beyond normal checkpoint pruning.
-3. Restart, locate the earlier proof with minimal effort, and reopen it without losing newer work. Export ordinary Lean source.
-4. Repeat with an external edit and with a failed write. The app identifies which worksheet is affected and never reports an uncommitted write as saved. Demonstrate backup and recovery with disposable data.
-
-**Open design choices** include how the learner marks work to keep, how names and search work, where text and metadata live, whether PostgreSQL is required at startup, native versus Compose provisioning, and how import, rollback and backup work. The scenario proposes behavior for review. It does not prescribe a schema or a release breakdown.
+See the [approved design](DESIGN-0.7.md) for increments and acceptance criteria. The [application status](APP_STATUS.md) identifies the current checkpoint.
 
 ## 0.8 · Authoring and navigation
 

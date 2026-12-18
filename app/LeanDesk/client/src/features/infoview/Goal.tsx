@@ -1,6 +1,6 @@
 import { splitGoal } from './goalText'
 import { I } from '../../components/art'
-import type { Step } from '../../services/session'
+import type { Step } from '../../services/checking'
 export function Goal({
   goals,
   plain,
