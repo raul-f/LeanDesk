@@ -17,6 +17,8 @@ export const worksheet = z
       !text.includes('\r') && !text.includes('\0') && text.isWellFormed(),
     'Use valid Unicode with LF line endings.',
   )
+const environment = z.enum(['core', 'mathlib'])
+export type Environment = z.infer<typeof environment>
 const status = z.object({
   workspace: z.string(),
   engine: z.string(),
@@ -53,7 +55,10 @@ export const requests = {
     text: worksheet,
     kind: saveKind.optional(),
   }),
-  sync: z.strictObject({ text: worksheet }),
+  sync: z.strictObject({
+    text: worksheet,
+    environment: environment.optional(),
+  }),
   hover: position,
   goal: position,
   trace: position,
@@ -61,7 +66,11 @@ export const requests = {
 }
 export type Route = keyof typeof requests
 export const responses = {
-  load: status.extend({ text: worksheet }),
+  load: status.extend({
+    text: worksheet,
+    mathlib: z.enum(['ready', 'missing', 'damaged']).optional(),
+    container: z.boolean().optional(),
+  }),
   status,
   restart: z.object({ ok: z.literal(true) }),
   history: z.array(revision),

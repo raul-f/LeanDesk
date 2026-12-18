@@ -27,7 +27,7 @@ const opening = {
   token: null,
   problem: '',
 }
-function worksheet() {
+function worksheet(mathlib: 'ready' | 'missing' = 'missing') {
   vi.useFakeTimers()
   vi.stubGlobal('window', {
     setTimeout,
@@ -78,11 +78,12 @@ function worksheet() {
         throw Error('Unexpected ' + route)
     }
   })
-  const session = start({} as HTMLElement, opening, (v) => {
+  const session = start({} as HTMLElement, { ...opening, mathlib }, (v) => {
     view = v
   })
   dispose = session.dispose
   return {
+    selectEnvironment: session.selectEnvironment,
     write,
     status,
     goal,
@@ -175,4 +176,30 @@ it('resynchronizes after a failed heartbeat and pauses for an external edit', as
   await tick(2200)
   expect(w.view.conflict).toBe(true)
   expect(w.write).not.toHaveBeenCalled()
+})
+
+it('switches the Lean environment without losing drafts or rescheduling a pending save', async () => {
+  const w = worksheet('ready')
+  await tick(10)
+  w.edit('in progress')
+  await tick(400)
+  expect(w.view.step).toBeDefined()
+  w.selectEnvironment('mathlib')
+  expect(w.view.step).toBeUndefined()
+  expect(w.view.dirty).toBe(true)
+  await tick(5)
+  expect(call).toHaveBeenCalledWith(
+    'sync',
+    { text: 'in progress', environment: 'mathlib' },
+    expect.any(AbortSignal),
+  )
+  expect(w.write).not.toHaveBeenCalled()
+  await tick(1100)
+  expect(w.write).toHaveBeenCalledTimes(1)
+  expect(w.write).toHaveBeenCalledWith({
+    text: 'in progress',
+    base: 'd0',
+    kind: 'auto',
+  })
+  expect(w.view.saved).toBe('Saved')
 })

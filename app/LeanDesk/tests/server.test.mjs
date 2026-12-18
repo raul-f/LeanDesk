@@ -374,3 +374,48 @@ test('shutdown waits for workspace processes before removing their working direc
   assert.deepEqual(seen, new Set(['probe', 'lean', 'trace', 'http']))
   assert.equal(server.listening, false)
 })
+
+test('project imports work without direct Lean discovery of Lake', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'LeanDesk Lake α '))
+  const project = join(dir, 'project')
+  const desk = makeDesk(join(dir, 'data'))
+  t.after(async () => {
+    await desk.shutdown()
+    await rm(dir, { recursive: true, force: true, maxRetries: 10 })
+  })
+  mkdirSync(join(project, 'Practice'), { recursive: true })
+  copyFileSync('lean-toolchain', join(project, 'lean-toolchain'))
+  writeFileSync(
+    join(project, 'lakefile.toml'),
+    'name = "Probe"\n[[lean_lib]]\nname = "DeskProbe"\n',
+  )
+  writeFileSync(join(project, 'DeskProbe.lean'), 'def deskAnswer : Nat := 42\n')
+  execFileSync('lake', ['build', 'DeskProbe'], {
+    cwd: project,
+    windowsHide: true,
+  })
+
+  // Simulate Lean looking for a missing extensionless "lake" on Windows.
+  // Lake itself is on PATH. The live server must get the project environment.
+  const { LAKE, LEAN_PATH } = process.env
+  const { lean } = desk
+  lean.select(project)
+  const signal = AbortSignal.timeout(60000)
+  let token
+  try {
+    process.env.LAKE = join(project, 'bin', 'lake')
+    delete process.env.LEAN_PATH
+    const text = 'import DeskProbe\nexample : deskAnswer = 42 := by rfl\n'
+    token = (await lean.sync(text, signal)).token
+  } finally {
+    if (LAKE === undefined) delete process.env.LAKE
+    else process.env.LAKE = LAKE
+    if (LEAN_PATH === undefined) delete process.env.LEAN_PATH
+    else process.env.LEAN_PATH = LEAN_PATH
+  }
+  const { messages } = await lean.diagnostics(token, signal)
+  assert.deepEqual(
+    messages.filter((m) => m.severity <= 2),
+    [],
+  )
+})

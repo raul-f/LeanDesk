@@ -17,9 +17,9 @@ export async function api<K extends Route>(
   const timeout = AbortSignal.timeout(
     name === 'diagnostics'
       ? 310000
-      : name === 'trace'
+      : name === 'trace' || name === 'goal'
         ? 165000
-        : ['sync', 'goal'].includes(name)
+        : name === 'sync'
           ? 65000
           : 6500,
   )

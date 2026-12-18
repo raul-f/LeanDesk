@@ -1,6 +1,6 @@
 {
   "name": "leandesk",
-  "version": "0.5.4",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -16,6 +16,8 @@
     "dev": "node --watch --import tsx scripts/dev.mjs",
     "check": "tsc -p shared && tsc -p server && tsc -p client && tsc -p tests",
     "build": "npm run build -w client && npm run build -w server && node scripts/notices.mjs",
+    "mathlib": "node scripts/mathlib.mjs",
+    "test:mathlib": "node --test tests/mathlib.test.mjs",
     "test": "npm run test:unit && npm run test:lean",
     "test:unit": "vitest run tests/unit",
     "test:lean": "node --import tsx --test tests/server.test.mjs tests/storage.test.mjs",

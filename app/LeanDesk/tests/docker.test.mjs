@@ -77,7 +77,7 @@ test('Docker production image', async (t) => {
     }
     throw error
   } finally {
-    if (started) await compose('down', '--rmi', 'local')
+    if (started) await compose('down', '--volumes', '--rmi', 'local')
     await rm(dir, {
       recursive: true,
       force: true,

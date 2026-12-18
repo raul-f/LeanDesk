@@ -1,5 +1,16 @@
+import { realpathSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { launch } from './index'
-launch().catch((e) => {
-  console.error(e.message)
-  process.exitCode = 1
-})
+
+// The production integration test imports the same bundle without opening
+// the default worksheet. Node 22.12 predates import.meta.main.
+export { makeDesk } from './index'
+if (
+  process.argv[1] &&
+  pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url
+) {
+  launch().catch((error) => {
+    console.error(error.message)
+    process.exitCode = 1
+  })
+}

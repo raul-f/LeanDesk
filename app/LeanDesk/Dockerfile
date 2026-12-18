@@ -34,8 +34,13 @@ FROM base AS runtime
 WORKDIR /app
 COPY --from=toolchain /opt/lean /opt/lean
 ENV PATH="/opt/lean/bin:${PATH}" NODE_ENV=production HOME=/tmp \
-    LEANDESK_CONTAINER=1 LEANDESK_DATA=/data LEANDESK_PORT=8765
-RUN mkdir /data && chown node:node /data
+    LEANDESK_ENV_DIR=/mathlib LEANDESK_CONTAINER=1 LEANDESK_DATA=/data LEANDESK_PORT=8765
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git tar gzip \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir /data /mathlib && chown node:node /data /mathlib
+COPY scripts/environment.mjs scripts/mathlib.mjs scripts/mathlib-lock.json ./scripts/
+COPY tests/mathlib.test.mjs ./tests/
+COPY tests/examples/harness.mjs ./tests/examples/
 COPY --from=build /app/client/dist ./client/dist
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/THIRD-PARTY.txt ./

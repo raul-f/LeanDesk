@@ -56,3 +56,17 @@ describe('shared HTTP contract', () => {
     )
   })
 })
+
+it('accepts only known workspace environments and no client-supplied project paths', () => {
+  const text = 'example : True := by trivial'
+  for (const environment of ['core', 'mathlib']) {
+    expect(requests.sync.safeParse({ text, environment }).success).toBe(true)
+  }
+  for (const body of [
+    { text, environment: 'custom' },
+    { text, root: '../other' },
+    { text, environment: 'mathlib', path: 'env' },
+  ]) {
+    expect(requests.sync.safeParse(body).success).toBe(false)
+  }
+})

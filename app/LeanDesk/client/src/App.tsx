@@ -1,3 +1,4 @@
+import { EnvironmentPicker } from './components/EnvironmentPicker'
 import { History } from './features/history/History'
 import { Confirm } from './components/Confirm'
 import { Timeline, useTrace } from './features/trace/Timeline'
@@ -109,6 +110,15 @@ export function App() {
   const position = (p: typeof v.point) =>
     'Ln ' + (p.line + 1) + ', Col ' + (p.character + 1)
   const ready = !!v.step && !v.problem
+  const [warming, setWarming] = useState(false)
+  useEffect(() => {
+    if (ready || fatal || v.problem || v.environment === 'core') {
+      setWarming(false)
+      return
+    }
+    const timer = window.setTimeout(() => setWarming(true), 700)
+    return () => window.clearTimeout(timer)
+  }, [ready, fatal, v.problem, v.environment])
   const moving =
     !!v.step &&
     (v.step.line !== v.point.line || v.step.character !== v.point.character)
@@ -133,6 +143,11 @@ export function App() {
           Workspace.lean
         </div>
         <nav className="nav">
+          <EnvironmentPicker
+            view={v}
+            disabled={!session.current}
+            onSelect={(name) => session.current?.selectEnvironment(name)}
+          />
           <button
             className="ui tool"
             onClick={() => setMode(next)}
@@ -296,7 +311,9 @@ export function App() {
                   <p className="muted">
                     {fatal || v.problem
                       ? 'No current proof state.'
-                      : 'Checking the current position…'}
+                      : warming
+                        ? 'Loading the Mathlib environment… You can keep editing.'
+                        : 'Checking the current position…'}
                   </p>
                 ) : (
                   <Goal goals={v.step!.goals} plain={plain} />
@@ -312,6 +329,30 @@ export function App() {
                     {warnings === 1 ? 'warning' : 'warnings'}
                   </small>
                 )}
+                {errors > 0 &&
+                  v.environment === 'core' &&
+                  v.messages.some(
+                    (m) => m.severity === 1 && /Mathlib/.test(m.message),
+                  ) && (
+                    <p className="environmentNote">
+                      Select Mathlib in the header to use Mathlib imports.
+                    </p>
+                  )}
+                {errors > 0 &&
+                  v.environment === 'mathlib' &&
+                  v.messages.some(
+                    (m) =>
+                      m.severity === 1 &&
+                      /imports are out of date|lake setup-file|object file .* does not exist/i.test(
+                        m.message,
+                      ),
+                  ) && (
+                    <p className="environmentNote">
+                      Check the module name. If an installed module is missing,
+                      run Mathlib setup with <code>--repair</code> and restart
+                      Lean.
+                    </p>
+                  )}
                 {v.messages.map((m, i) => (
                   <div key={i} className={'msg s' + m.severity}>
                     <button
@@ -380,6 +421,14 @@ export function App() {
               Click after <code>by</code> or a tactic to see the local goal.
               Trace lists steps in the selected proof in source order. Click a
               step to inspect it. Plain text shows Lean’s original goal strings.
+            </p>
+            <p>
+              Choose Core for the lightweight Playground. Mathlib uses your
+              worksheet’s imports. Add{' '}
+              <code>import Mathlib.Data.Set.Image</code> at the top for set
+              images or <code>import Mathlib</code> for the full library.
+              Switching environments preserves the current editor and never
+              inserts code.
             </p>
             <p>
               Disk autosave waits 1.5 seconds. Automatic history keeps at most

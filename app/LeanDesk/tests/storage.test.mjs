@@ -326,3 +326,29 @@ test('a synchronous Trace write error clears all timers on the failed stream', a
   assert.equal(parser.queue.length, 0)
   assert.equal(parser.proc, null)
 })
+
+test('a missing or damaged Mathlib install never silently checks a Mathlib buffer in Core', async (t) => {
+  const original = process.env.LEANDESK_ENV_DIR
+  const env = temp(t)
+  process.env.LEANDESK_ENV_DIR = env
+  t.after(() => {
+    if (original === undefined) delete process.env.LEANDESK_ENV_DIR
+    else process.env.LEANDESK_ENV_DIR = original
+  })
+  const { pointer } = await import('../scripts/environment.mjs')
+  const { withDesk } = await import('./examples/harness.mjs')
+  await withDesk(async (post) => {
+    const before = await post('load')
+    assert.equal(before.mathlib, 'missing')
+    await post('sync', { text: before.text, environment: 'mathlib' }, 422)
+    writeFileSync(pointer(), '../wrong')
+    assert.equal((await post('load')).mathlib, 'damaged')
+    await post('sync', { text: before.text, environment: 'mathlib' }, 422)
+    const { token } = await post('sync', {
+      text: before.text,
+      environment: 'core',
+    })
+    assert.deepEqual((await post('diagnostics', { token })).messages, [])
+    assert.equal((await post('load')).digest, before.digest)
+  })
+})

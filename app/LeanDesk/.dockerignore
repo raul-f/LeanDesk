@@ -27,3 +27,8 @@
 **/.history
 **/node_modules
 **/LeanDesk-data
+!scripts/environment.mjs
+!scripts/mathlib.mjs
+!scripts/mathlib-lock.json
+!tests/mathlib.test.mjs
+!tests/examples/harness.mjs

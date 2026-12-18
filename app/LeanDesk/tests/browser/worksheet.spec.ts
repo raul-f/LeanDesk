@@ -520,11 +520,9 @@ test('case names label goals while plain text preserves the original branches', 
     'tests/examples/12-Induction.lean',
     'utf8',
   ).replace(/\r/g, '')
-  await page
-    .context()
-    .grantPermissions(['clipboard-read', 'clipboard-write'], {
-      origin: new URL(desk.url).origin,
-    })
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
+    origin: new URL(desk.url).origin,
+  })
   await page.evaluate((text) => navigator.clipboard.writeText(text), source)
   await page.keyboard.press('Control+a')
   await page.keyboard.press('Control+v')
@@ -553,4 +551,56 @@ test('case names label goals while plain text preserves the original branches', 
   await expect(state.locator('details .ctx')).not.toContainText('case succ')
   await expect(state.locator('details .branch')).toHaveText('case succ')
   await expect.poll(() => readFileSync(desk.file, 'utf8')).toBe(source)
+})
+
+test('the environment picker preserves the editor and does not rewrite the worksheet', async ({
+  page,
+  desk,
+}) => {
+  const picker = page.getByRole('combobox', { name: 'Lean environment' })
+  await expect(picker).toHaveValue('core')
+  const ready =
+    (await picker.locator('option[value=mathlib]').textContent()) === 'Mathlib'
+  await picker.selectOption('mathlib')
+  if (!ready) {
+    const dialog = page.getByRole('dialog', { name: /Mathlib/ })
+    await expect(dialog).toContainText(/npm(\.cmd)? run mathlib/)
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(picker).toHaveValue('core')
+  } else {
+    await expect(picker).toHaveValue('mathlib')
+    await expect(page.getByText('0 errors · 0 warnings')).toBeVisible()
+    await page.reload()
+    await expect(picker).toHaveValue('mathlib')
+    await expect(page.getByText('Current goal')).toBeVisible()
+    const math =
+      "module\nimport Mathlib.Data.Set.Image\nexample (f : Nat → Nat) : f '' Set.univ = Set.range f := by\n  exact Set.image_univ"
+    await page
+      .context()
+      .grantPermissions(['clipboard-read', 'clipboard-write'], {
+        origin: desk.url,
+      })
+    await page.evaluate((text) => navigator.clipboard.writeText(text), math)
+    await page.getByRole('textbox', { name: 'Lean worksheet' }).focus()
+    await page.keyboard.press('Control+a')
+    await page.keyboard.press('Control+v')
+    await expect(page.getByText('No goals at this position')).toBeVisible()
+    await page.getByRole('button', { name: 'Trace', exact: true }).click()
+    const steps = page
+      .getByRole('list', { name: 'Proof steps' })
+      .getByRole('button')
+    await expect(steps).toHaveCount(2)
+    await expect(steps.last()).toContainText('exact Set.image_univ')
+    await page.keyboard.press('Control+s')
+    await expect.poll(() => readFileSync(desk.file, 'utf8')).toBe(math)
+    await picker.selectOption('core')
+    await expect(page.getByText(/Select Mathlib in the header/)).toBeVisible()
+    expect(readFileSync(desk.file, 'utf8')).toBe(math)
+    await page.getByRole('textbox', { name: 'Lean worksheet' }).focus()
+    await page.keyboard.press('Control+z')
+    await page.keyboard.press('Control+s')
+    await expect.poll(() => readFileSync(desk.file, 'utf8')).toBe(original)
+    await expect(page.getByText('0 errors · 0 warnings')).toBeVisible()
+  }
+  expect(readFileSync(desk.file, 'utf8')).toBe(original)
 })

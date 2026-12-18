@@ -11,6 +11,7 @@ services:
     ports:
       - "127.0.0.1:${LEANDESK_PORT:-8765}:${LEANDESK_PORT:-8765}"
     volumes:
+      - mathlib:/mathlib
       - type: bind
         source: "${LEANDESK_DOCKER_DATA:-../LeanDesk-data}"
         target: /data
@@ -20,3 +21,6 @@ services:
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
+
+volumes:
+  mathlib:

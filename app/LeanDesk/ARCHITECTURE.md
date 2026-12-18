@@ -1,4 +1,4 @@
-# LeanDesk 0.5.4 · Architecture
+# LeanDesk 0.6.1 · Architecture
 
 The app serves one trusted local worksheet. Run npm from the LeanDesk application directory. npm workspaces link three packages under one lockfile.
 
@@ -17,7 +17,15 @@ The app serves one trusted local worksheet. Run npm from the LeanDesk applicatio
 2. Edits update local recovery storage immediately and start independent timers for Lean sync (175 ms) and disk autosave (1.5 seconds). Each write supplies the last acknowledged disk digest, new text and save kind.
 3. A sync reply carries a token for that in-memory version. Goal, Trace, hover and file diagnostic queries use the token. Monaco requests Lean’s textDocument/hover on demand. A cancelled hover or empty response leaves the Infoview unchanged. Cursor motion cancels obsolete goal queries. New document versions invalidate old results.
 4. A superseded query returns HTTP 412. A conflicting disk state returns 409 and pauses saving. The file store rechecks the digest before replacing a file and samples the previous text under the save lock. Autosave archives it only if no revision has been written in the last ten seconds. Manual saves and restores always archive text they replace.
-5. The Trace parser starts in the background. Its cache stores positions for one document. Only the current server session supplies goals. The editor can display a goal while Trace or whole-file checks are pending.
+5. Core starts the Trace parser in the background. Mathlib starts it on demand. Its cache stores positions for one document. Only the current server session supplies goals. The editor can display a goal while Trace or whole-file checks are pending.
+
+## Optional Lake project
+
+The storage module owns the same physical worksheet in both modes. Core runs `lean --server` in the data directory. Mathlib runs `lake serve` in the selected installation. Lake passes its executable path and the dependency search paths to Lean and its workers. This avoids relying on discovery of an extensionless Lake executable on Windows. In Mathlib mode the server passes a virtual `Practice/Workspace.lean` URI in a generated Lake project and supplies the buffer via LSP. Lean performs Lake file setup with dependency builds disabled on open. No worksheet copy or custom Lake configuration is written into the dependency tree by the editor.
+
+The standalone installer checks the pinned source archives, uses local path overrides for the upstream manifest and verifies a full import and proof. It publishes a platform-specific pointer only after success. Startup checks the marker and representative files. This is a quick availability probe. Missing individual modules can still surface during a check. The API accepts an environment name only. Clients cannot provide project paths or initiate installation.
+
+Switching environments invalidates outstanding checks, resets the parser and keeps the editor and save queue alive. The Trace range cache includes the project path, so new installs and repairs invalidate it. In Mathlib mode, the helper runs via Lake and reads Lean's module header. It loads the imported syntax extensions once per header and requests a fresh process when the header changes. Parsing cannot reproduce every command that changes notation during elaboration.
 
 ## Write ownership
 

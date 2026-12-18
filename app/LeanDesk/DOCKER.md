@@ -1,4 +1,4 @@
-# LeanDesk 0.5.4 · Docker on a personal computer
+# LeanDesk 0.6.1 · Docker on a personal computer
 
 The first Docker milestone runs the compiled client, server, Lean language server and Trace parser in one Linux container. Native development and the existing npm launcher remain available. The app is still for one trusted user on the host machine. PostgreSQL and remote access remain separate milestones.
 
@@ -26,6 +26,21 @@ Start-Process 'http://127.0.0.1:8765/'
 The first build uses Docker Hub, Debian package mirrors, npm and GitHub. Allow several GB of free space for the toolchain, build cache and image. The x86-64 Lean archive alone is about 661 MB and expands to about 3.5 GB. Later builds can reuse the toolchain and dependency layers. The image includes Lean. Running it requires neither host Elan nor host Node. The optional npm test commands use host Node.
 
 The health check fetches the application HTML. Opening a worksheet starts Lean and Trace on demand. To check the full path, move between two tactics and switch to Trace.
+
+## Optional Mathlib
+
+From the application folder, use the same Compose project as your everyday launcher. Allow another 12–15 GiB in Docker storage for the first setup.
+
+~~~powershell
+docker compose build leandesk
+docker compose run --rm --no-deps leandesk node scripts/mathlib.mjs
+docker compose run --rm --no-deps leandesk node --test tests/mathlib.test.mjs
+docker compose up -d --wait
+~~~
+
+The installer prepares the pinned sources and official compiled cache in a named volume mounted at `/mathlib`. The test starts a temporary worksheet inside the container and checks focused imports, full imports, Trace and reopening. Refresh the editor after saving and select Mathlib. See [the example and usage notes](README.md#optional-mathlib). The normal application startup needs no dependency download.
+
+The volume survives container replacement and `docker compose down`. Avoid `docker compose down -v` on your everyday project because it removes this installation. Native installations are separate. For a repair, append `--repair` to the installer command, allow space for a second copy and restart Lean after success. The default account owns the new volume. If using a custom Linux UID, ensure it has write access to the volume before setup.
 
 ## Daily use
 
@@ -85,4 +100,4 @@ For the native comparison run `npm.cmd run test:examples` after installing devel
 
 The build uses the Node 24.24.0 multi-platform manifest digest and verifies the Lean 4.37.0 archive against the published SHA-256 for Linux amd64 or arm64. Update the archive URLs, checksums and toolchain guard together when upgrading Lean. Debian download utilities use the available bookworm packages in a disposable stage. The application is built with the npm lockfile. The runtime omits the build dependencies and host source tree.
 
-The service uses a non-root account, a read-only image filesystem, temporary storage at `/tmp`, a writable data mount and an init process. The image's internal listener accepts bridge traffic. Keep the Compose mapping on IPv4 loopback. The app has no authentication or isolation for guest code. Lean code can access the mounted data and use the network. Do not expose it to a LAN, tunnel or public host. See Docker's [port publishing guidance](https://docs.docker.com/engine/network/port-publishing/) and [Compose startup reference](https://docs.docker.com/reference/cli/docker/compose/up/).
+The service uses a non-root account, a read-only image filesystem, temporary storage at `/tmp`, writable data and Mathlib mounts and an init process. The image's internal listener accepts bridge traffic. Keep the Compose mapping on IPv4 loopback. The app has no authentication or isolation for guest code. Lean code can access the mounted data and use the network. Do not expose it to a LAN, tunnel or public host. See Docker's [port publishing guidance](https://docs.docker.com/engine/network/port-publishing/) and [Compose startup reference](https://docs.docker.com/reference/cli/docker/compose/up/).

@@ -1,3 +1,4 @@
+import Lean.Elab.Import
 import Lean.Parser
 import Lean.Data.Lsp.Utf16
 
@@ -42,10 +43,13 @@ private def indexText (env : Environment) (src : String) : IO Json := do
     messages := ms
   return toJson blocks
 
-unsafe def main : IO Unit := do
+unsafe def main (args : List String) : IO Unit := do
   initSearchPath (← findSysroot)
   enableInitializersExecution
-  let env ← importModules #[{module := `Init}] {} (loadExts := true)
+  let project := args.contains "project"
+  let mut cached : Option Environment ← if project then pure none else do
+    pure (some (← importModules #[{module := `Init}] {} (loadExts := true)))
+  let mut signature := ""
   let stdin ← IO.getStdin
   let stdout ← IO.getStdout
   repeat
@@ -53,7 +57,27 @@ unsafe def main : IO Unit := do
     if line.isEmpty then break
     try
       let .ok (.str text) := Json.parse line | throw (IO.userError "Invalid input")
-      stdout.putStrLn (← indexText env text).compress
-    catch _ =>
+      if text.isEmpty then
+        stdout.putStrLn "[]"
+      else
+        let (header, _, _) ← parseHeader (mkInputContext text "Practice/Workspace.lean")
+        let spec := Lean.Elab.HeaderSyntax.toModuleHeader header
+        let key := (toJson spec).compress
+        -- Initializers and syntax extensions are process-global. Never load
+        -- two different sets of imports in a single parser process.
+        if project && cached.isSome && key != signature then
+          stdout.putStrLn "\"restart\""
+          stdout.flush
+          continue
+        let env ← match cached with
+          | some env => pure env
+          | none => do
+            importModules spec.imports {} (loadExts := true)
+              (level := if spec.isModule then .server else .private)
+        signature := key
+        cached := some env
+        stdout.putStrLn (← indexText env text).compress
+    catch e =>
+      IO.eprintln (toString e)
       stdout.putStrLn "null"
     stdout.flush

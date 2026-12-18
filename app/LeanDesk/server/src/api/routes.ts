@@ -2,6 +2,8 @@ import { requests, type Route, type Input, type Output } from '@leandesk/shared'
 import { openWorkspace, problem } from '../storage/workspace'
 import { Lean } from '../lean/lean'
 import { Trace } from '../lean/trace'
+import { installation, pointer } from '../../../scripts/environment.mjs'
+import { existsSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 
 type Handlers = {
@@ -18,11 +20,13 @@ export function routes(
   let engine = 'Lean 4',
     engineProblem = ''
   function detect() {
+    const root = lean.root
     const probe = execFile(
       'lean',
       ['--version'],
-      { cwd: store.dir, windowsHide: true, timeout: 120000 },
+      { cwd: lean.root, windowsHide: true, timeout: 120000 },
       (e, s, stderr) => {
+        if (root !== lean.root) return
         engineProblem = e
           ? e.code === 'ENOENT'
             ? 'Lean not found on PATH. Install Elan.'
@@ -54,8 +58,17 @@ export function routes(
   const handlers: Handlers = {
     load() {
       const data = store.load()
-      trace.prepare()
-      return { ...status(), ...data }
+      if (!lean.project) trace.prepare()
+      return {
+        ...status(),
+        ...data,
+        mathlib: installation()
+          ? 'ready'
+          : existsSync(pointer())
+            ? 'damaged'
+            : 'missing',
+        container: process.env.LEANDESK_CONTAINER === '1',
+      }
     },
     status() {
       return { ...status(), digest: store.load().digest }
@@ -67,10 +80,25 @@ export function routes(
     },
     restart() {
       lean.stop('Restart requested')
+      lean.select(null)
+      trace.reconfigure()
       detect()
       return { ok: true }
     },
-    async sync({ text }, signal) {
+    async sync({ text, environment }, signal) {
+      signal.throwIfAborted()
+      const project =
+        environment === 'mathlib' ? (lean.project ?? installation()) : null
+      if (environment === 'mathlib' && !project)
+        throw problem(
+          422,
+          'Mathlib is unavailable. Switch to Core or run Mathlib setup and refresh.',
+        )
+      if (lean.project !== project) {
+        lean.select(project)
+        trace.reconfigure()
+        detect()
+      }
       return { ...(await lean.sync(text, signal)), engine }
     },
     hover: (arg, signal) => lean.hover(arg.token, cursor(arg).point, signal),

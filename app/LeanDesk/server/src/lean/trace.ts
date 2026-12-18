@@ -34,6 +34,7 @@ const last = <T>(a: T[]) => a[a.length - 1]
 const helper = join(app, 'lean', 'TraceIndex.lean')
 
 // Keep the syntax parser warm. Results are ranges only, never proof states.
+class NewImports extends Error {}
 export class Parser {
   readonly root: string
   queue: Pending[]
@@ -42,6 +43,7 @@ export class Parser {
   constructor(
     root: string,
     private readonly processes = new WorkspaceProcesses(),
+    private readonly project = false,
   ) {
     this.root = root
     this.queue = []
@@ -50,7 +52,7 @@ export class Parser {
     const proc = this.proc
     this.proc = null
     this.ready = null
-    this.processes.stop(proc)
+    this.processes.stop(proc, this.project)
     for (const q of this.queue.splice(0)) {
       clearTimeout(q.timer)
       q.reject(new Error(reason))
@@ -79,11 +81,18 @@ export class Parser {
     return probe
   }
   launch() {
-    const proc = spawn('lean', ['--run', helper], {
-      cwd: this.root,
-      windowsHide: true,
-      stdio: 'pipe',
-    })
+    const proc = spawn(
+      this.project ? 'lake' : 'lean',
+      this.project
+        ? ['env', 'lean', '--run', helper, 'project']
+        : ['--run', helper],
+      {
+        detached: this.project && process.platform !== 'win32',
+        cwd: this.root,
+        windowsHide: true,
+        stdio: 'pipe',
+      },
+    )
     this.proc = this.processes.track(proc)
     let stderr = ''
     const fail = () => {
@@ -108,10 +117,18 @@ export class Parser {
         clearTimeout(q.timer)
         try {
           const result = JSON.parse(line)
+          if (result === 'restart') {
+            q.reject(new NewImports('Imports changed.'))
+            return
+          }
           if (!Array.isArray(result)) throw new Error()
           q.resolve(result)
         } catch {
-          q.reject(new Error('Trace could not read the proof structure.'))
+          const reason = this.project
+            ? 'Trace could not load the imports. Check Messages, then retry.'
+            : 'Trace could not read the proof structure.'
+          q.reject(new Error(reason))
+          if (this.project) this.close(reason)
         }
       },
     )
@@ -120,7 +137,22 @@ export class Parser {
     const startup = this.warm()
     await startup
     if (this.ready !== startup || !valid()) throw new Error('Superseded')
-    return this.send(text, 20000, 'Reading the worksheet took over 20 seconds.')
+    if (!this.project)
+      return this.send(
+        text,
+        20000,
+        'Reading the worksheet took over 20 seconds.',
+      )
+    try {
+      return await this.send(text, 120000, 'Trace timed out loading imports.')
+    } catch (e) {
+      if (!(e instanceof NewImports) || !valid() || this.ready !== startup)
+        throw e
+      this.close('Imports changed.')
+      await this.warm()
+      if (!valid()) throw new Error('Superseded')
+      return this.send(text, 120000, 'Trace timed out loading imports.')
+    }
   }
   send(text: string, timeout: number, reason: string): Promise<Block[]> {
     return new Promise((resolve, reject) => {
@@ -229,7 +261,7 @@ class Index {
 
 export class Trace {
   readonly lean: Lean
-  readonly parser: Parser
+  parser: Parser
   readonly index: Index
   cache: Cache | null = null
   constructor(lean: Lean) {
@@ -237,11 +269,21 @@ export class Trace {
     this.parser = new Parser(lean.root, lean.processes)
     this.index = new Index(lean.root)
   }
+  reconfigure() {
+    this.close()
+    this.parser = new Parser(
+      this.lean.root,
+      this.lean.processes,
+      !!this.lean.project,
+    )
+  }
   prepare() {
     this.parser.warm().catch(() => {})
   }
   async ranges(text: string, lines: string[], version: number) {
-    const key = sha(this.index.prefix + text)
+    const key = sha(
+      this.index.prefix + JSON.stringify(this.lean.project) + ':' + text,
+    )
     const saved = this.index.read(key, lines)
     if (saved) return saved
     const valid = () =>

@@ -1,4 +1,4 @@
-# Learning Lean · LeanDesk 0.5.4
+# Learning Lean · LeanDesk 0.6.1
 
 A private, single-user Lean worksheet with Folio's Goal and Trace views. Choose Docker Compose or native Node and Lean. Both use the same local worksheet and history by default. **Run one server per data folder.** Use trusted Lean code only.
 
@@ -15,12 +15,12 @@ Wait for **Saved** and close the browser tab before running `docker compose down
 
 [DOCKER.md](DOCKER.md) covers the first build, optional isolated verification, data location, custom ports, troubleshooting and switching launchers.
 
-## Applying the 0.5.4 patch
+## Applying the 0.6.1 patch
 
-Start with 0.5.3. Wait for **Saved**, close the tab and stop the running server. From the Git root on Windows, with the application in app/LeanDesk, run the following in PowerShell.
+Start with 0.6.0. Wait for **Saved**, close the tab and stop the running server. From the Git root on Windows, with the application in app/LeanDesk, run the following in PowerShell.
 
 ~~~powershell
-$patch = Join-Path $HOME 'Downloads\LeanDesk-0.5.3-to-0.5.4.patch'
+$patch = Join-Path $HOME 'Downloads\LeanDesk-0.6.0-to-0.6.1.patch'
 git apply --check --ignore-space-change --directory=app/LeanDesk "$patch"
 if ($LASTEXITCODE -eq 0) {
   git apply --ignore-space-change --directory=app/LeanDesk "$patch"
@@ -29,11 +29,15 @@ if ($LASTEXITCODE -eq 0) {
 
 If LeanDesk itself is the Git root, omit both directory options. After a successful update, open the app folder. Rebuild using the Docker quick start above or run the native build below. Reuse the existing data folder without importing your worksheet again.
 
+### Upgrading from 0.6.0 with Mathlib already installed
+
+Keep your existing Mathlib installation. For the native launcher, run `npm.cmd run build` followed by `npm.cmd run test:mathlib`. This release starts the Mathlib language server through Lake, which supplies its executable and project search paths even if Lean cannot find Lake independently. A successful installation followed by `unknown module prefix 'Mathlib'` with only Lean’s built-in library in the search path is a reason to check the running build before considering a repair.
+
 ## Upgrade from 0.2 on Windows
 
 1. Wait for **Saved** in 0.2. Download a spare copy, close its tab and press Ctrl+C in the old terminal.
-2. Place the new source folder beside the old installation. Keep both directories. In this example they are named `LeanDesk` and `LeanDesk-0.5.4` under the same parent directory.
-3. Open PowerShell inside `LeanDesk-0.5.4` where you see `package.json`. The first command installs the TypeScript definitions and other development dependencies for VS Code. The next builds the app. The last command copies the old worksheet into a fresh workspace and opens it.
+2. Place the new source folder beside the old installation. Keep both directories. In this example they are named `LeanDesk` and `LeanDesk-0.6.1` under the same parent directory.
+3. Open PowerShell inside `LeanDesk-0.6.1` where you see `package.json`. The first command installs the TypeScript definitions and other development dependencies for VS Code. The next builds the app. The last command copies the old worksheet into a fresh workspace and opens it.
 
 ~~~powershell
 npm.cmd ci --include=dev
@@ -68,6 +72,35 @@ npm.cmd start -- --open
 
 An explicit `--data "D:\LeanDesk-data"` takes priority over the environment. Choose a dedicated directory outside the application. LeanDesk creates its own Lake configuration and toolchain file there if absent. Keep this folder separate from your course repository. The app leaves STATUS.md alone.
 
+## Optional Mathlib
+
+**Core** is the default Playground. It works without downloading Mathlib. To use Mathlib, prepare it once for your usual launcher. Docker users should follow [Docker setup](DOCKER.md#optional-mathlib) instead of installing it on the host. For native Windows, use the application folder after the native build. Have Lean 4.37.0, Lake, Git, curl and tar available and allow 12–15 GiB of free space beyond the toolchain.
+
+~~~powershell
+npm.cmd run mathlib
+npm.cmd run test:mathlib
+npm.cmd start -- --open
+~~~
+
+The first command uses HTTPS to fetch the Mathlib 4.37.0 release and eight dependencies, verifies their source archives against pinned SHA-256 hashes and uses the official Mathlib cache. A Git remote warning from the cache utility can occur with archives. Wait for the installer to confirm success. It checks a proof using the full library before activation. The second command tests the compiled server in a temporary workspace. Skip the start command if already running.
+
+Once the editor shows **Saved**, refresh the page and choose **Mathlib** in the header. LeanDesk remembers your choice in this browser for this workspace. Selecting an environment preserves your text, undo history and saved revisions. You control which modules to load. Try the following in a disposable worksheet.
+
+~~~lean
+module
+import Mathlib.Data.Set.Image
+#check Set.image_univ
+
+example (f : Nat → Nat) : f '' Set.univ = Set.range f := by
+  exact Set.image_univ
+~~~
+
+For the whole library, replace the import with `import Mathlib`. Expect a longer initial check and higher memory use. In Core, a worksheet that still imports Mathlib will normally report a missing module. Switch back to Mathlib to continue. The application never adds or removes imports for you.
+
+The native installer uses `%LOCALAPPDATA%\LeanDesk\env` on Windows and `$XDG_DATA_HOME/LeanDesk/env` (normally `~/.local/share/LeanDesk/env`) on Linux. For another location, set `$env:LEANDESK_ENV_DIR = 'D:\LeanDesk-env'` before setup and every native launch. Choose a short absolute path outside your repository and worksheet data. Lake stores absolute paths, so install again after a move.
+
+If installation fails, review the first error and retry after correcting it. Run only one installer at a time. A normal rerun reuses a prepared environment. For damaged files run `npm.cmd run mathlib -- --repair`, allow space for another installation and use **Restart Lean** after success. Refresh after saving if the picker still offers setup or repair. The previous installation stays on disk. Keep your worksheet backups separate.
+
 ## Saving and recovery
 
 - **Saved** refers to disk. **Checking file…** refers to diagnostics. Cursor goals can arrive while diagnostics are pending. Moving the cursor cancels an obsolete goal query. While Lean catches up, the Infoview keeps its previous result and footer position. The editor footer follows your cursor immediately. Copy waits for the two positions to agree. Editing replaces the in-memory document and cancels old queries. This works independently of autosave.
@@ -93,16 +126,17 @@ These line numbers apply to a fresh example. An imported worksheet keeps its own
 ## Reading Trace
 
 - **Goal** follows the exact cursor position. **Trace** lists the initial goal at `by` and the states after the direct tactics in that proof. The highlighted step is the last one completed at the cursor. Click a row to visit its position. Open **Hypotheses & variables** to inspect the selected context. A simple one-token change between successive single targets is highlighted.
-- Opening the worksheet starts the local Trace parser in the background. While it starts, Trace shows the current goal when available. The terminal prints the parser startup time. Startup has a 90-second limit, followed by a separate 20-second limit for reading the worksheet. Use **Retry Trace** after a failure. Restart Lean keeps a working parser warm. To restart both, stop and start the app. It uses the standard Init grammar. It finds source ranges without running your worksheet again. The running Lean language server supplies each proof state. Editing the proof invalidates the previous steps. The live cursor and the selected card can differ inside a tactic.
+- Core warms the parser in the background using the Init grammar. Mathlib loads the parser on demand with your imports. Changing imports can restart it. Allow up to 90 seconds for startup, then 20 seconds to read a Core worksheet or 120 seconds to load imports in Mathlib. While Trace starts, the current goal can still be available. Use **Retry Trace** after a failure. **Restart Lean** also resets the parser.
+- Trace finds positions without running the proof again. The live Lean server supplies each proof state. Editing invalidates the previous steps. The live cursor and the selected card can differ inside a tactic.
 - A disposable .trace-index.json file in the data directory holds source positions and hashes for one worksheet version. Reopening unchanged text can skip the wait for the parser. Every new Lean session still queries the language server for the actual goals. You may delete this cache with the app closed.
 - A compound tactic or a focused branch can occupy one row. When a focused branch finishes, the row can point to the start of the next tactic to show the remaining goals. Select inside a nested `by` to see its own steps. For very long proofs the display follows the cursor in a window of up to 80 rows. The label above a long trace shows the selected step, total and visible range. Selecting step 80 in an 84-step proof shifts the range from 1–80 to 5–84.
-- Incomplete syntax, custom macros and imported tactic grammars can cause missing steps. If in doubt, inspect **Goal**, **Plain text** and **Messages**. A local “No goals” message does not rule out errors or placeholders in the file.
+- Incomplete syntax, locally defined syntax, scoped notation and complex macros can cause missing steps. If in doubt, inspect **Goal**, **Plain text** and **Messages**. A local “No goals” message does not rule out errors or placeholders in the file.
 
 ## Scope and verification
 
 The application uses Monaco, React and TypeScript, plus a Node.js bridge to Lean's language server. The custom Infoview presents Lean's plain goals and file diagnostics. Highlighting of source tokens is approximate. Plain text preserves Lean's goal strings. No goals at one position does not certify the whole worksheet. Review warnings, assumptions and the statement.
 
-This build supports standard Lean and Std. It has no Mathlib dependency, semantic completion, official Infoview widgets, a full execution tree of compound tactics, general expression differences, LaTeX conversion, multi-file navigation or remote access. The hypotheses and variables share a collapsible section. The worksheet limit is one million UTF-16 units.
+Core supports standard Lean and Std. Mathlib is optional. This build has no semantic completion, official Infoview widgets, a full execution tree of compound tactics, general expression differences, LaTeX conversion, multi-file navigation or remote access. The hypotheses and variables share a collapsible section. The worksheet limit is one million UTF-16 units.
 
 Lean 4.37.0 checked the example on Linux. It states that equalities a = b and b = c give equal images of a and c under the composition of the two functions. The proof uses the two hypotheses directly. The command `#print axioms map_chain` reported no axioms.
 
@@ -119,6 +153,8 @@ Run commands from the root directory containing package-lock.json and the three 
 | `npm test` | Run Vitest unit tests and the Node suites against Lean and temporary worksheets |
 | `node --test tests/reconnect.test.mjs` | Exercise network retry behavior without Docker |
 | `npm run test:examples` | Exercise all 20 worksheets against a temporary native server |
+| `npm run mathlib` | Prepare the optional native Mathlib environment |
+| `npm run test:mathlib` | Check the optional native installation against the production build |
 | `npm run test:docker` | Build the production image and check all 20 worksheets and persistence in a temporary Compose project |
 | `npx playwright install chromium` | Install the browser for end-to-end tests once |
 | `npm run test:browser` | Exercise the production build in temporary workspaces using Chromium |

@@ -30,8 +30,9 @@ export type PlainGoal = { goals: string[] } | null
 // One language-server connection per workspace. Only the current process can publish results.
 export class Lean {
   readonly processes = new WorkspaceProcesses()
-  readonly root: string
-  readonly uri: string
+  root: string
+  uri: string
+  project: string | null = null
   pending: Map<number, Pending>
   seq: number
   ready: Promise<void> | null
@@ -42,8 +43,11 @@ export class Lean {
   generation: number
   child: ChildProcessWithoutNullStreams | null
   problem: string
-  constructor(root: string, file: string) {
-    this.root = root
+  constructor(
+    readonly workspace: string,
+    private readonly file: string,
+  ) {
+    this.root = workspace
     this.uri = pathToFileURL(file).href
     this.pending = new Map()
     this.seq = 0
@@ -55,6 +59,17 @@ export class Lean {
     this.generation = 0
     this.child = null
     this.problem = ''
+  }
+  select(project: string | null) {
+    if (project === this.project) return
+    this.stop('Superseded')
+    this.project = project
+    this.root = project ?? this.workspace
+    // The editor sends the authoritative buffer via didOpen. Never mirror
+    // personal data to the replaceable environment, even on a failed switch.
+    this.uri = pathToFileURL(
+      project ? join(project, 'Practice', 'Workspace.lean') : this.file,
+    ).href
   }
   stop(reason = 'Lean stopped') {
     const proc = this.child
@@ -171,12 +186,19 @@ export class Lean {
   }
   start() {
     if (this.ready) return this.ready
-    const proc = spawn('lean', ['--server'], {
-      cwd: this.root,
-      windowsHide: true,
-      detached: process.platform !== 'win32',
-      stdio: 'pipe',
-    })
+    // Direct Lean startup relies on worker-side Lake discovery, which can
+    // miss lake.exe on Windows. Let Lake supply the project paths explicitly.
+    const project = this.project !== null
+    const proc = spawn(
+      project ? 'lake' : 'lean',
+      project ? ['serve'] : ['--server'],
+      {
+        cwd: this.root,
+        windowsHide: true,
+        detached: process.platform !== 'win32',
+        stdio: 'pipe',
+      },
+    )
     this.child = this.processes.track(proc)
     this.generation++
     this.problem = ''
@@ -188,7 +210,9 @@ export class Lean {
     proc.once('error', (e) =>
       fail(
         'code' in e && e.code === 'ENOENT'
-          ? 'Lean not found. Install Lean with Elan, then restart the launcher.'
+          ? project
+            ? 'Lake not found. Check Elan and run lake --version, then restart LeanDesk.'
+            : 'Lean not found. Install Lean with Elan, then restart the launcher.'
           : e.message,
       ),
     )
@@ -259,7 +283,10 @@ export class Lean {
       if (this.synced == null)
         this.send({
           method: 'textDocument/didOpen',
-          params: { textDocument: { ...doc, text, languageId: 'lean4' } },
+          params: {
+            ...(this.project ? { dependencyBuildMode: 'never' } : {}),
+            textDocument: { ...doc, text, languageId: 'lean4' },
+          },
         })
       else
         this.send({
@@ -288,6 +315,7 @@ export class Lean {
       '$/lean/plainGoal',
       { textDocument: { uri: this.uri }, position },
       signal,
+      this.project ? 150000 : 45000,
     )
     this.assertCurrent(token)
     return { goals: result?.goals ?? null }

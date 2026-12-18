@@ -1,9 +1,18 @@
 import { create, mark } from '../features/editor/editor'
 import { attachHover } from '../features/editor/hover'
-import type { Point, Msg, Output, SaveKind } from '@leandesk/shared'
+import type {
+  Point,
+  Msg,
+  Output,
+  SaveKind,
+  Environment,
+} from '@leandesk/shared'
 import { api, Conflict, Superseded } from './api'
 export type Step = Point & { token: string; goals: string[] | null }
 export type View = {
+  environment: Environment
+  mathlib: NonNullable<Output<'load'>['mathlib']>
+  container: boolean
   point: Point
   step?: Step
   messages: Msg[]
@@ -17,6 +26,9 @@ export type View = {
   recovery: number
 }
 export const initial: View = {
+  environment: 'core',
+  mathlib: 'missing',
+  container: false,
   point: { line: 0, character: 0 },
   messages: [],
   saved: 'Opening…',
@@ -48,9 +60,21 @@ export function start(
   update: (v: View) => void,
 ) {
   const workspace = first.workspace
+  const pref = 'desk.environment.' + workspace
+  let environment: Environment = 'core'
+  try {
+    if (first.mathlib === 'ready' && localStorage.getItem(pref) === 'mathlib')
+      environment = 'mathlib'
+  } catch {}
   let base = first.digest,
     disk = first.text,
-    view = { ...initial, engine: first.engine }
+    view: View = {
+      ...initial,
+      engine: first.engine,
+      environment,
+      mathlib: first.mathlib ?? 'missing',
+      container: !!first.container,
+    }
   let disposed = false
   let saving = false,
     beat = false,
@@ -271,7 +295,11 @@ export function start(
     })
     syncTimer = window.setTimeout(async () => {
       try {
-        const r = await api('sync', { text: ed.getValue() }, signal)
+        const r = await api(
+          'sync',
+          { text: ed.getValue(), environment },
+          signal,
+        )
         if (signal.aborted) return
         token = r.token
         generation = r.generation
@@ -373,6 +401,22 @@ export function start(
       ed.pushUndoStop()
       void save('restore')
       return true
+    },
+    selectEnvironment: (name: Environment) => {
+      if (
+        disposed ||
+        name === environment ||
+        (name === 'mathlib' && view.mathlib !== 'ready')
+      )
+        return
+      environment = name
+      try {
+        localStorage.setItem(pref, name)
+      } catch {}
+      // Invalidate proof state immediately. Leave Monaco, undo and saves alone.
+      view = { ...view, environment }
+      sync()
+      ed.focus()
     },
     restart: async () => {
       documentRequest.abort()
