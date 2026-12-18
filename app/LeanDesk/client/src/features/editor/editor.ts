@@ -1,6 +1,6 @@
 import { inLiteral } from './literals'
 import { editorColor } from './color'
-import type { Msg } from '@leandesk/shared'
+import type { Msg, SettingsData } from '@leandesk/shared'
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker.js?worker'
 import * as m from 'monaco-editor/esm/vs/editor/editor.api.js'
 import 'monaco-editor/esm/vs/editor/contrib/suggest/browser/suggestController.js'
@@ -51,9 +51,11 @@ m.languages.setMonarchTokensProvider('lean4', {
     ],
   },
 })
+const disabledAbbreviations = new WeakSet<m.editor.ITextModel>()
 const table: Record<string, string> = symbols
 const keys = Object.keys(table)
 function abbreviation(model: m.editor.ITextModel, p: m.Position) {
+  if (disabledAbbreviations.has(model)) return
   const prefix = model.getLineContent(p.lineNumber).slice(0, p.column - 1)
   const a = prefix.match(/\\([^\s\\]*)$/u)
   if (!a) return
@@ -259,4 +261,38 @@ export function create(el: HTMLElement, value: string, save: () => void) {
   })
   document.fonts.ready.then(() => m.editor.remeasureFonts())
   return ed
+}
+
+// Apply options in place: recreating a model would lose that worksheet's undo stack.
+export function applyEditorOptions(ed: Ed, options: SettingsData['editor']) {
+  const model = ed.getModel()
+  if (model) {
+    model.updateOptions({
+      tabSize: options.indent,
+      indentSize: options.indent,
+      insertSpaces: true,
+    })
+    if (options.unicode) disabledAbbreviations.delete(model)
+    else disabledAbbreviations.add(model)
+  }
+  ed.updateOptions({
+    detectIndentation: false,
+    tabSize: options.indent,
+    insertSpaces: true,
+    lineNumbers: options.numbers ? 'on' : 'off',
+    wordWrap: options.wrap ? 'on' : 'off',
+    renderLineHighlight: options.highlight ? 'all' : 'none',
+    guides: {
+      indentation: options.guides,
+      highlightActiveIndentation: options.guides,
+    },
+    renderWhitespace: options.whitespace ? 'all' : 'none',
+    minimap: { enabled: options.minimap },
+    autoClosingBrackets: options.pair ? 'always' : 'never',
+    autoSurround: options.pair ? 'brackets' : 'never',
+    matchBrackets: options.match ? 'always' : 'never',
+    suggestOnTriggerCharacters: options.unicode,
+    hover: { enabled: options.hover, delay: 350, sticky: true },
+    fontLigatures: options.ligatures,
+  })
 }

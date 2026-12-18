@@ -273,3 +273,156 @@ button.ui.switch:hover:not(:disabled) {
     font-size: 23px;
   }
 }
+.prefStatus,
+.prefHint,
+.prefDatabase {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--soft);
+  font-size: 13px;
+}
+.prefStatus {
+  min-height: 22px;
+  margin: 4px 0 18px;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.prefStatus .ico {
+  width: 15px;
+  height: 15px;
+}
+.prefStatus button,
+.prefHint button {
+  flex: none;
+}
+.prefTabs {
+  margin-bottom: 16px;
+}
+.prefTabs button.ui {
+  padding: 6px 16px;
+}
+.prefLabel {
+  display: block;
+  font-size: 14px;
+  margin-top: 12px;
+}
+#preamble {
+  display: block;
+  margin: 8px 0 4px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--sub);
+  color: var(--ink);
+  resize: vertical;
+  font: var(--code-size) / 1.6 var(--code);
+  height: 10em;
+  min-height: 5em;
+  tab-size: 2;
+}
+#preamble:focus-visible,
+.field select:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.prefHint {
+  margin: 6px 0 14px;
+  justify-content: space-between;
+}
+.prefNote {
+  color: var(--soft);
+  font-size: 14px;
+  margin: 12px 0;
+  line-height: 1.6;
+}
+.prefDatabase {
+  gap: 14px;
+  border-radius: 10px;
+  background: var(--tint);
+  padding: 16px 19px;
+  margin: 4px 0 22px;
+}
+.prefDatabase strong,
+.prefDatabase .ico {
+  color: var(--accent);
+  font-size: 15px;
+}
+.prefDatabase .ico {
+  width: 24px;
+  height: 24px;
+}
+.field select {
+  flex-shrink: 0;
+}
+@media (max-width: 960px) {
+  .prefs {
+    grid-template-columns: 190px minmax(0, 1fr);
+    gap: 2%;
+  }
+  .prefsPanel {
+    padding-inline: 17px;
+  }
+  .prefs nav button.ui {
+    padding-inline: 9px;
+    gap: 8px;
+  }
+}
+@media (max-width: 850px) {
+  .prefs nav {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 640px) {
+  .prefs nav {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+  }
+  .prefs nav button.ui {
+    font-size: 12px;
+    padding: 8px 5px;
+    gap: 4px;
+  }
+  .prefs nav .ico {
+    width: 15px;
+  }
+  .prefsPanel {
+    padding-inline: 12px;
+  }
+  .prefStatus,
+  .prefNote,
+  .prefHint {
+    font-size: 12px;
+  }
+  .prefHint {
+    flex-wrap: wrap;
+  }
+  .prefTabs {
+    width: 100%;
+    justify-content: space-evenly;
+  }
+  .prefsPanel .prefTabs button.ui {
+    padding-inline: 5px;
+  }
+  .prefsPanel h2 {
+    line-height: 1.15;
+  }
+  .field .seg button.ui {
+    gap: 2px;
+  }
+}
+@media (pointer: coarse) and (min-width: 641px) {
+  .prefsPanel .seg button.ui,
+  .prefs nav button.ui,
+  .field select,
+  .stepper {
+    min-height: 40px;
+  }
+  .switch {
+    position: relative;
+  }
+  .switch::before {
+    content: '';
+    position: absolute;
+    inset: -10px 0;
+  }
+}

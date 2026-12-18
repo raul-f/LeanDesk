@@ -319,8 +319,9 @@ export function Tabs({
             ) : (
               <div className={styles.actions}>
                 <p>
-                  Edited worksheets stay here for seven days. Select one to
-                  reopen it.
+                  New closures stay here for {v.settings.storage.days}{' '}
+                  {v.settings.storage.days === 1 ? 'day' : 'days'}. Earlier
+                  expiry dates stay unchanged. Select a worksheet to reopen it.
                 </p>
                 {!trash.length && <p>Trash is empty.</p>}
                 {trash.map((t) => (

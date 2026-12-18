@@ -108,6 +108,7 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
       reconcile(result)
       return result
     },
+    preferences: (input) => managed().preferences(input),
     read: ({ id }) => managed().read(id),
     async change(input) {
       const board = await managed().change(input)

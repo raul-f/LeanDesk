@@ -1,5 +1,8 @@
 import { z } from 'zod'
 
+import { appearanceSchema, savedSettings } from './settings'
+export * from './settings'
+
 const index = z.int().nonnegative()
 export const point = z.object({ line: index, character: index })
 export const range = z.object({ start: point, end: point })
@@ -69,6 +72,7 @@ const tab = z.object({
   digest: counter,
 })
 const board = z.object({
+  preferences: savedSettings.optional(),
   limit,
   active: z.uuid(),
   revision: counter,
@@ -96,7 +100,11 @@ const action = z.discriminatedUnion('type', [
 export type Action = z.infer<typeof action>
 export const requests = {
   access: z.discriminatedUnion('mode', [
-    z.strictObject({ mode: z.literal('open'), client: z.uuid() }),
+    z.strictObject({
+      mode: z.literal('open'),
+      client: z.uuid(),
+      seed: appearanceSchema.optional(),
+    }),
     z.strictObject({
       mode: z.literal('take'),
       client: z.uuid(),
@@ -113,6 +121,7 @@ export const requests = {
       generation: counter,
     }),
   ]),
+  preferences: savedSettings.extend({ auth: credentials }),
   read: target.strict(),
   change: z.strictObject({ revision: counter, action, auth: credentials }),
   load: empty,
@@ -142,6 +151,7 @@ export const requests = {
 export type Route = keyof typeof requests
 export const responses = {
   access: board,
+  preferences: savedSettings,
   change: board,
   read: z.object({ text: worksheet, digest: counter }),
   load: status.extend({

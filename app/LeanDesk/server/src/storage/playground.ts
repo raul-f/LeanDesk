@@ -1,11 +1,14 @@
 import type { Pool, PoolClient } from 'pg'
 import {
   worksheet,
+  startingText,
+  savedSettings,
   maxLimit,
   type Board,
   type Credentials,
   type Input,
 } from '@leandesk/shared'
+import { readSettings, writeSettings } from './preferences'
 import { problem } from '../problem'
 
 type State = {
@@ -162,7 +165,13 @@ export function playground(pool: Pool, workspace: string) {
         )
         writer = true
       }
-      return snapshot(db, s, writer)
+      const board = await snapshot(db, s, writer)
+      if (input.mode === 'open' || input.mode === 'take')
+        board.preferences = await readSettings(
+          db,
+          writer && input.mode === 'open' ? input.seed : undefined,
+        )
+      return board
     })
   }
 
@@ -228,7 +237,7 @@ export function playground(pool: Pool, workspace: string) {
       if (s.revision !== revision) throw changed()
       const { tabs } = await snapshot(db, s, true)
       const order = tabs.map((t) => t.id)
-      async function create(title?: string, text = '') {
+      async function create(text: string, title?: string) {
         let n = 1
         while (tabs.some((t) => t.title === 'Worksheet ' + n)) n++
         const {
@@ -249,7 +258,8 @@ export function playground(pool: Pool, workspace: string) {
           ON CONFLICT(category) DO UPDATE SET settings=preferences.settings||excluded.settings,version=preferences.version+1`,
           [a.limit],
         )
-      } else if (a.type === 'new') await create()
+      } else if (a.type === 'new')
+        await create(startingText((await readSettings(db)).value.editor))
       else if (a.type === 'restore') {
         const { rowCount } = await db.query(
           `UPDATE playground_worksheets SET closed_at=NULL,expires_at=NULL,position=$3
@@ -268,8 +278,8 @@ export function playground(pool: Pool, workspace: string) {
             break
           case 'duplicate':
             await create(
-              Array.from(tab.title).slice(0, 56).join('') + ' copy',
               a.text,
+              Array.from(tab.title).slice(0, 56).join('') + ' copy',
             )
             break
           case 'rename':
@@ -296,24 +306,26 @@ export function playground(pool: Pool, workspace: string) {
             order.splice(i, 1)
             order.splice(a.position, 0, a.id)
             break
-          case 'close':
+          case 'close': {
             if (tab.pinned)
               throw problem(409, 'Unpin the worksheet before closing it.')
             if (tab.digest !== a.digest) throw changed()
+            const { value: options } = await readSettings(db)
             await db.query(
               `DELETE FROM documents d USING playground_worksheets t
               WHERE d.id=$1 AND d.id=t.document_id AND NOT t.ever_edited`,
               [a.id],
             )
             await db.query(
-              `UPDATE playground_worksheets SET closed_at=now(),expires_at=now()+interval '7 days' WHERE document_id=$1`,
-              [a.id],
+              `UPDATE playground_worksheets SET closed_at=now(),expires_at=now()+$2::integer * interval '24 hours' WHERE document_id=$1`,
+              [a.id, options.storage.days],
             )
             order.splice(i, 1)
-            if (!order.length) await create()
+            if (!order.length) await create(startingText(options.editor))
             else if (s.active === a.id)
               s.active = order[Math.min(i, order.length - 1)]
             break
+          }
         }
         if (order.length && (a.type === 'move' || a.type === 'close')) {
           // Move out of the dense range before assigning final positions.
@@ -340,6 +352,13 @@ export function playground(pool: Pool, workspace: string) {
   }
   return {
     access,
+    preferences: ({ auth, version, value }: Input<'preferences'>) =>
+      transaction(async (db, s) => {
+        requireWriter(s, auth)
+        const parsed = savedSettings.safeParse({ version, value })
+        if (!parsed.success) throw problem(400, 'Invalid application settings.')
+        return writeSettings(db, parsed.data)
+      }),
     change,
     save,
     read: (id: string) => queryActive(id),

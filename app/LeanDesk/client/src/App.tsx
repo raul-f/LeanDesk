@@ -7,8 +7,8 @@ import {
   settingsSections,
   type SettingsSection,
   Shortcuts,
-  useAppearance,
 } from './features/settings/Settings'
+import { useAppearance } from './features/settings/useAppearance'
 
 // Navigation belongs to this tab. Never persist editing credentials here.
 function initialSection(): SettingsSection | null {
@@ -22,7 +22,7 @@ function initialSection(): SettingsSection | null {
 export function App() {
   const worksheet = useWorksheet()
   const { v, session, fatal, setPanel } = worksheet
-  const a = useAppearance(session.current?.ed)
+  const a = useAppearance(worksheet)
   const [section, select] = useState(initialSection)
   const settings = section !== null
   function navigate(page: SettingsSection | null) {
@@ -172,7 +172,8 @@ export function App() {
             className="ui icon"
             title={a.dark ? 'Use light mode' : 'Use dark mode'}
             aria-label={a.dark ? 'Use light mode' : 'Use dark mode'}
-            onClick={() => a.setMode(a.dark ? 'Light' : 'Dark')}
+            disabled={!session.current}
+            onClick={() => a.change({ mode: a.dark ? 'Light' : 'Dark' })}
           >
             <I n={a.dark ? 'sun' : 'moon'} />
           </button>
@@ -188,7 +189,12 @@ export function App() {
         />
       </div>
       {settings && (
-        <Settings a={a} managed={!!v.board} page={section} select={navigate} />
+        <Settings
+          a={a}
+          worksheet={worksheet}
+          page={section}
+          select={navigate}
+        />
       )}
       <dialog ref={modal}>
         <div className="row spread">

@@ -9,12 +9,20 @@ import type {
   Point,
 } from '@leandesk/shared'
 import { api, Conflict, explain, setWriter } from './api'
+import {
+  localSettings,
+  saveLocal,
+  preferenceQueue,
+  type PreferenceView,
+} from './preferences'
+import type { SettingsData } from '@leandesk/shared'
 import { tabHistory } from './tabHistory'
 import { startChecking, type CheckState } from './checking'
 import { openDocument, type SaveState } from './document'
 import { openDrafts, type Draft } from './drafts'
 
-export type View = CheckState &
+export type View = PreferenceView &
+  CheckState &
   SaveState & {
     mathlib: NonNullable<Output<'load'>['mathlib']>
     container: boolean
@@ -26,6 +34,9 @@ export type View = CheckState &
     databaseWarning: string
   }
 export const initial: View = {
+  settings: localSettings(),
+  settingsPending: false,
+  settingsError: '',
   environment: 'core',
   mathlib: 'missing',
   container: false,
@@ -73,6 +84,7 @@ export function start(
   let view: View = {
     board,
     ...initial,
+    settings: board?.preferences?.value ?? localSettings(),
     engine: first.engine,
     mathlib: first.mathlib ?? 'missing',
     container: !!first.container,
@@ -86,6 +98,22 @@ export function start(
     update(view)
   }
 
+  const preferences =
+    auth && board?.preferences
+      ? preferenceQueue(
+          board.preferences,
+          (payload) => api('preferences', { auth, ...payload }),
+          emit,
+        )
+      : undefined
+  function configure(settings: SettingsData) {
+    if (disposed) return
+    if (board?.writer) preferences?.update(settings)
+    else {
+      if (!board) saveLocal(settings)
+      emit({ settings })
+    }
+  }
   const slots = new Map<string, Slot>()
   const writable = () => !board || board.writer
   function publish() {
@@ -178,7 +206,10 @@ export function start(
     else emit({ point: pos() })
   })
   function beforeUnload(e: BeforeUnloadEvent) {
-    if ([...slots.values()].some((slot) => slot.doc.busy)) {
+    if (
+      (board?.writer && preferences?.dirty()) ||
+      [...slots.values()].some((slot) => slot.doc.busy)
+    ) {
       e.preventDefault()
       e.returnValue = true
     }
@@ -247,6 +278,14 @@ export function start(
     let restoreId: string | undefined
     emit({ pending: true, tabError: '' })
     try {
+      if (
+        (action.type === 'new' || action.type === 'close') &&
+        preferences?.dirty() &&
+        !(await preferences.flush())
+      )
+        throw Error(
+          'Settings are unsaved. Retry in Settings before creating or closing worksheets.',
+        )
       if (action.type === 'select') {
         if (board.writer && action.id !== active && doc.busy)
           void doc.save('manual')
@@ -333,6 +372,13 @@ export function start(
         if (disposed) return
         if (!latest.writer) {
           board = { ...board, writer: false, generation: latest.generation }
+          preferences?.dispose()
+          emit({
+            settingsPending: false,
+            settingsError: preferences?.dirty()
+              ? 'Editing rights changed. Unsaved settings apply to this tab only.'
+              : '',
+          })
           setWriter()
           for (const slot of slots.values()) slot.doc.dispose()
           readOnly()
@@ -384,6 +430,8 @@ export function start(
   else readOnly()
   return {
     ed,
+    configure,
+    retrySettings: () => preferences?.flush(),
     change,
     reopen,
     // A different writer can close an untouched worksheet while this device
@@ -414,6 +462,7 @@ export function start(
     },
     dispose() {
       disposed = true
+      preferences?.dispose()
       clearInterval(ticker)
       window.removeEventListener('beforeunload', beforeUnload)
       lean.dispose()

@@ -1,8 +1,8 @@
-# LeanDesk 0.7.0-alpha.5 · Windows and Docker
+# LeanDesk 0.7.0-alpha.6 · Windows and Docker
 
-## Updating from Alpha 4
+## Updating from Alpha 5
 
-Wait for Saved, close the old browser tabs and stop the running application before updating. Keep the same Compose project, pgdata and dbkey. Alpha 5 uses the existing Alpha 4 schema. Apply the patch from the Learning Lean repository root, then run Start.cmd from app/LeanDesk. Download valuable work before testing. Automatic backups are still pending.
+Wait for Saved, close the old browser tabs and stop the running application before updating. Keep the same Compose project, pgdata and dbkey. Alpha 6 expects both Alpha 5 corrections, including restart recovery. It uses the existing preferences table. Open the updated app first in the browser profile whose appearance and proof settings you want to keep. Apply the patch from the Learning Lean repository root, then run Start.cmd from app/LeanDesk. Download valuable work before testing. Automatic backups are still pending.
 
 ## First launch
 
@@ -67,7 +67,7 @@ Restart LeanDesk and refresh the browser. The PostgreSQL Playground selects the 
 - With Docker running and the image built, a temporary Playground can run without PostgreSQL. Stop the normal app, run the command below and open the loopback URL in your browser. Download work before leaving. Ctrl+C ends the temporary process.
 - The normal app uses port 8765. Stop any conflicting server. To change the port set LEANDESK_PORT in PowerShell before each Compose launch. The native Node option is --port.
 - On Linux the default container UID is 1000. For an existing Mathlib volume keep its original numeric owner via LEANDESK_DOCKER_USER if needed.
-- npm.cmd run test:docker builds the application with a random Compose project, new volumes and a free port. It runs 20 examples, checks takeover, switching and stale requests, then forces container recreation to verify worksheets, pins, suspension and the load limit. The test deletes only its own project volumes. npm.cmd run test:db and npm.cmd run test:db:browser each use a separate disposable database after a native build. The browser test also needs native Lean and Playwright Chromium.
+- npm.cmd run test:docker builds the application with a random Compose project, new volumes and a free port. It runs 20 examples, checks takeover, switching and stale requests, then forces container recreation to verify worksheets, pins, suspension, the load limit, shared settings and preambles. The test deletes only its own project volumes. npm.cmd run test:db and npm.cmd run test:db:browser each use a separate disposable database after a native build. The browser test also needs native Lean and Playwright Chromium.
 
 ~~~powershell
 docker compose run --rm --service-ports --no-deps leandesk node server/dist/index.mjs --temporary

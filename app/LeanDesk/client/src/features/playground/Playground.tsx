@@ -5,8 +5,6 @@ import { I, Wave } from '../../components/art'
 import { History } from '../history/History'
 import { Goal, Disclosure } from '../infoview/Goal'
 import { Timeline, useTrace } from '../trace/Timeline'
-import { usePref } from '../../hooks/usePref'
-import { preference } from '../../services/preferences'
 import { warning } from '../../services/session'
 import { PaneDivider } from './PaneDivider'
 import { Tabs, WorksheetNotices } from './Tabs'
@@ -47,11 +45,12 @@ export function Playground({
   const reloadAction = postgres ? 'Reload saved copy' : 'Reload disk copy'
   const [reload, setReload] = useState(false)
   const [notice, say] = useState('')
-  const [layout, setLayout] = usePref(
-      'infoview',
-      preference('layout', 'Goal') === 'History' ? 'Trace' : 'Goal',
-    ),
-    [format, setFormat] = usePref('format', 'Formatted')
+  const { infoview: layout, format } = v.settings.appearance
+  const present = (patch: Partial<typeof v.settings.appearance>) =>
+    session.current?.configure({
+      ...v.settings,
+      appearance: { ...v.settings.appearance, ...patch },
+    })
 
   const plain = format === 'Plain'
   async function copy() {
@@ -181,6 +180,19 @@ export function Playground({
             {actions}
           </div>
         )}
+        {v.settingsError && (
+          <div className="banner" role="alert">
+            Settings · {v.settingsError}{' '}
+            {v.board?.writer && (
+              <button
+                className="ui tool"
+                onClick={() => session.current?.retrySettings()}
+              >
+                Retry settings
+              </button>
+            )}
+          </div>
+        )}
         {v.board && <WorksheetNotices worksheet={worksheet} />}
         {temporary && (
           <div className="banner" role="status">
@@ -262,12 +274,12 @@ export function Playground({
             <div className="bar">
               <h2>Infoview</h2>
               <div className="seg" role="group" aria-label="Proof view">
-                {['Goal', 'Trace'].map((t) => (
+                {(['Goal', 'Trace'] as const).map((t) => (
                   <button
                     key={t}
                     className="ui"
                     aria-pressed={layout === t}
-                    onClick={() => setLayout(t)}
+                    onClick={() => present({ infoview: t })}
                   >
                     <I n={t === 'Goal' ? 'target' : 'path'} />
                     {t}
@@ -392,7 +404,9 @@ export function Playground({
                   plain ? 'Show formatted goals' : 'Show original Lean text'
                 }
                 aria-pressed={plain}
-                onClick={() => setFormat(plain ? 'Formatted' : 'Plain')}
+                onClick={() =>
+                  present({ format: plain ? 'Formatted' : 'Plain' })
+                }
               >
                 <I n="text" />
                 {plain ? 'Formatted' : 'Plain text'}

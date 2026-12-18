@@ -415,3 +415,108 @@ test('managed tabs and ownership', async (t) => {
     },
   )
 })
+
+test('versioned application settings, preambles and per-closure retention', async (t) => {
+  let pool
+  t.after(() => pool?.end())
+  const { config } = await cluster(t)
+  pool = connectDatabase(config)
+  const desk = (await openPostgres(pool)).playground
+  const client = crypto.randomUUID(),
+    reader = crypto.randomUUID()
+  const { defaults } = await import('../shared/src/settings.ts')
+  const seed = { ...defaults.appearance, palette: 'Azure', format: 'Plain' }
+  let board = await desk.access({ mode: 'open', client, seed })
+  const auth = { client, generation: board.generation }
+  assert.deepEqual(board.preferences, {
+    version: 1,
+    value: { ...defaults, appearance: seed },
+  })
+  const other = await desk.access({
+    mode: 'open',
+    client: reader,
+    seed: defaults.appearance,
+  })
+  assert.deepEqual(other.preferences, board.preferences)
+  assert.equal(other.writer, false)
+  const custom = 'import Std\n\n-- ∀ α\n'
+  const value = {
+    ...defaults,
+    editor: { ...defaults.editor, starter: 'Custom', custom },
+    storage: { days: 3 },
+  }
+  const write = { auth, version: 1, value }
+  const stale = { status: 409 }
+  await assert.rejects(
+    desk.preferences({ ...write, auth: { ...auth, client: reader } }),
+    stale,
+  )
+  await assert.rejects(
+    desk.preferences({ ...write, value: { ...value, storage: { days: 0 } } }),
+    { status: 400 },
+  )
+  const saved = await desk.preferences(write)
+  assert.equal(saved.version, 2)
+  assert.deepEqual(await desk.preferences(write), saved)
+  await assert.rejects(desk.preferences({ ...write, value: defaults }), stale)
+  assert.equal((await desk.load()).text, '')
+  const change = async (action) =>
+    (board = await desk.change({ action, revision: board.revision, auth }))
+  const close = () =>
+    change({
+      type: 'close',
+      id: board.active,
+      digest: board.tabs.find((x) => x.id === board.active).digest,
+    })
+  await close()
+  assert.equal((await desk.load()).text, custom)
+  const untouched = board.active
+  await change({ type: 'new' })
+  assert.equal((await desk.load()).text, custom)
+  await close()
+  assert.equal(board.active, untouched)
+  assert.equal(board.trash.length, 0)
+  await change({ type: 'duplicate', id: untouched, text: '-- copy' })
+  assert.equal((await desk.load()).text, '-- copy')
+  await close()
+  assert.equal(board.trash.length, 1)
+  const first = board.trash[0]
+  const duration = async (id) =>
+    Number(
+      (
+        await pool.query(
+          'SELECT extract(epoch from expires_at-closed_at) AS seconds FROM playground_worksheets WHERE document_id=$1',
+          [id],
+        )
+      ).rows[0].seconds,
+    )
+  assert.equal(await duration(first.id), 3 * 86400)
+  const next = {
+    ...value,
+    editor: { ...value.editor, starter: 'Mathlib' },
+    storage: { days: 90 },
+  }
+  await desk.preferences({ auth, version: 2, value: next })
+  assert.equal((await desk.load()).text, custom)
+  await desk.save({ auth, id: untouched, text: '', base: '0', edited: true })
+  await change({ type: 'close', id: untouched, digest: '1' })
+  assert.equal((await desk.load()).text, 'import Mathlib\n\n')
+  assert.equal(await duration(untouched), 90 * 86400)
+  assert.deepEqual(
+    board.trash.find((t) => t.id === first.id),
+    first,
+  )
+  await change({ type: 'restore', id: untouched })
+  assert.equal((await desk.load()).text, '')
+  const reopened = (await openPostgres(pool)).playground
+  const taken = await reopened.access({
+    mode: 'take',
+    client: reader,
+    generation: auth.generation,
+  })
+  assert.deepEqual(taken.preferences, { version: 3, value: next })
+  await assert.rejects(
+    desk.preferences({ auth, version: 3, value: defaults }),
+    stale,
+  )
+})

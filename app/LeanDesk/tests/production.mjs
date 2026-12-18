@@ -75,6 +75,22 @@ export async function verifyProduction(t, port, start) {
   assert.notEqual(saved.text, seed)
   assert.deepEqual(await post('history'), [])
   const board = await post('access', { mode: 'renew', ...auth })
+  const reader = await post('access', { mode: 'open', client: randomUUID() })
+  assert.equal(reader.writer, false)
+  const value = structuredClone(reader.preferences.value)
+  value.appearance.palette = 'Iris'
+  value.storage.days = 14
+  value.editor.starter = 'Custom'
+  value.editor.custom = '-- α · saved template\n'
+  const settings = { auth, version: reader.preferences.version, value }
+  await post(
+    'preferences',
+    { ...settings, value: { ...value, storage: { days: 91 } } },
+    400,
+  )
+  const applied = await post('preferences', settings)
+  assert.deepEqual(applied.value, value)
+  assert.deepEqual(await post('preferences', settings), applied)
   const copy = await post('change', {
     auth,
     revision: board.revision,
@@ -123,6 +139,8 @@ export async function verifyProduction(t, port, start) {
     generation: auth.generation,
   })
   assert.equal(takeover.writer, true)
+  assert.deepEqual(takeover.preferences, applied)
+  await post('preferences', { ...settings, version: applied.version }, 409)
   await post('save', { base: saved.digest, text: '-- after takeover' }, 409)
   await post('restart', {}, 409)
   await start(true)
@@ -132,6 +150,12 @@ export async function verifyProduction(t, port, start) {
     auth: current,
   } = await reconnect(port)
   const state = await reopened('access', { mode: 'renew', ...current })
+  const observer = await reopened('access', {
+    mode: 'open',
+    client: randomUUID(),
+  })
+  assert.equal(observer.writer, false)
+  assert.deepEqual(observer.preferences, applied)
   assert.equal(state.active, opening.id)
   assert.equal(state.tabs[0].pinned, true)
   assert.equal(state.tabs[1].id, copy.active)
@@ -149,4 +173,19 @@ export async function verifyProduction(t, port, start) {
     ['8'],
   )
   assert.equal((await reopened('status')).engine, 'Lean 4.37.0')
+  const fresh = await reopened('change', {
+    auth: current,
+    revision: state.revision,
+    action: { type: 'new' },
+  })
+  assert.equal(
+    (await reopened('read', { id: fresh.active })).text,
+    value.editor.custom,
+  )
+  const closed = await reopened('change', {
+    auth: current,
+    revision: fresh.revision,
+    action: { type: 'close', id: fresh.active, digest: '0' },
+  })
+  assert.equal(closed.trash.length, 0)
 }

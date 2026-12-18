@@ -1,11 +1,11 @@
-# LeanDesk 0.7.0-alpha.5 · Architecture
+# LeanDesk 0.7.0-alpha.6 · Architecture
 
 The app serves one trusted local Playground. Run npm from the LeanDesk application directory. npm workspaces link three packages under one lockfile.
 
 | Directory | Responsibility |
 |---|---|
 | client | Vite, React and Monaco. App owns appearance, header and help. The Playground component composes the editor, Goal, Trace and History. Its useWorksheet hook owns opening and teardown. Shared Folio colors live in styles/tokens.css, and History and Trace use CSS Modules. |
-| client/src/services | session.ts binds Monaco and one status poll to document.ts (text, save queue, revision), checking.ts (Lean requests and cancellation), drafts.ts (emergency copies) and preferences.ts (local preferences). api.ts validates replies. |
+| client/src/services | session.ts binds Monaco and one status poll to document.ts (text, save queue, revision), checking.ts (Lean requests and cancellation), drafts.ts (emergency copies) and preferences.ts (local state and shared settings writes). api.ts validates replies. |
 | shared/src/protocol.ts | Zod request and response schemas and the TypeScript types derived from them. |
 | server/src | The Node HTTP listener checks the host, origin and content type. api/routes.ts validates requests and dispatches the typed endpoints. Routes accept the WorksheetStore interface for synchronous or asynchronous reads. Startup selects the PostgreSQL, temporary or explicit file adapter. |
 | lean | TraceIndex.lean identifies source ranges. The language server supplies actual proof states. |
@@ -15,7 +15,7 @@ The app serves one trusted local Playground. Run npm from the LeanDesk applicati
 
 App keeps the Playground and its editing session mounted while Settings is active. An inert container prevents keyboard and pointer interaction with the covered editor. Returning to the Playground lays out Monaco and restores focus. The editor listens for size changes independently of the header. The pane divider is keyboard accessible on wide screens. Below 851 CSS pixels the panes stack.
 
-The appearance hook reads validated local preferences and applies CSS tokens and the matching Monaco palette. The choice of font, size, color, ornament or Focus mode never changes worksheet text. Plain text and Copy use the original Lean strings. The formatted viewer styles standalone letters and splits recognizable context lines into columns. Unrecognized goal formats fall back to the original text.
+The appearance hook reads validated application preferences and applies CSS tokens and the matching Monaco palette. The choice of font, size, color, ornament or Focus mode never changes worksheet text. Plain text and Copy use the original Lean strings. The formatted viewer styles standalone letters and splits recognizable context lines into columns. Unrecognized goal formats fall back to the original text.
 
 A close request references its own worksheet. If its model is loaded the client checks for a conflict, flushes that worksheet and supplies its updated revision. An unvisited tab uses the board revision for that document. PostgreSQL still checks the revision and pin state. Closing a background document preserves the active editor.
 
@@ -38,6 +38,14 @@ Managed mode uses a temporary Lean directory and one language server with distin
 The standalone installer checks the pinned source archives, uses local path overrides for the upstream manifest and verifies a full import and proof. It publishes a platform-specific pointer only after success. Startup checks the marker and representative files. This is a quick availability probe. Missing individual modules can still surface during a check. The API accepts an environment name only. Clients cannot provide project paths or initiate installation.
 
 Switching environments invalidates outstanding checks, resets the parser and keeps the editor and save queue alive. The Trace range cache includes the project path, so new installs and repairs invalidate it. In Mathlib mode, the helper runs via Lake and reads Lean's module header. It loads the imported syntax extensions once per header and requests a fresh process when the header changes. Parsing cannot reproduce every command that changes notation during elaboration.
+
+## Application settings
+
+The shared Zod contract validates the application row in preferences. Its version counts writes independently of worksheet order and the checking limit. On the first successful browser claim, only validated Alpha 5 appearance and proof choices seed the row. The client supplies no preamble in the seed. Open and takeover return the current settings. Renewals omit the potentially large custom text. Read-only views may preview changes in memory. Temporary sessions and file fixtures use browser storage.
+
+A settings write locks the Playground row and checks the client, writer generation, expiry and settings version. A duplicate write with the same content one version ahead acknowledges a lost response. A different stale payload is rejected. The client serializes writes and keeps the unresolved request ahead of more recent input. Template typing waits 300 ms. Creation and closure flush pending preferences before proceeding. Settings errors remain visible and retryable. An unacknowledged setting exists only in memory and is outside the worksheet draft system.
+
+New worksheets and the replacement for a closed final tab read starting text inside the same transaction. Duplication and restoration preserve the source. The ever_edited flag distinguishes initial text from real edits. Retention is measured in 24-hour periods at closure. A settings change never moves an existing deadline.
 
 ## Managed write ownership
 

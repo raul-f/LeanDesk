@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { localSettings } from '../../services/preferences'
 import { initial, start } from '../../services/session'
 import { api, explain } from '../../services/api'
 import type { Board } from '@leandesk/shared'
@@ -41,9 +42,18 @@ export function useWorksheet() {
       let board: Board | undefined
       if (f.storage === 'postgres') {
         board =
-          takeover.current ?? (await api('access', { mode: 'open', client }))
+          takeover.current ??
+          (await api('access', {
+            mode: 'open',
+            client,
+            seed: localSettings().appearance,
+          }))
         takeover.current = undefined
         if (!active) return
+        if (!board.preferences)
+          throw Error(
+            'Settings unavailable. Check the LeanDesk server version.',
+          )
         // The active tab can change between the read-only probe and the claim.
         const row = board.tabs.find((t) => t.id === board!.active)
         if (f.id !== board.active || row?.digest !== f.digest)

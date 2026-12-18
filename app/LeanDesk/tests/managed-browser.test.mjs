@@ -13,7 +13,7 @@ test('managed browser sessions', async (t) => {
   })
   t.after(() => browser.close())
   const example = 'example (n : Nat) : n = n := by\n  rfl'
-  async function launch(t, config, options = {}) {
+  async function launch(t, config, options = {}, prepare) {
     const context = await browser.newContext(options)
     let desk
     const errors = []
@@ -38,6 +38,7 @@ test('managed browser sessions', async (t) => {
     }
     await start(0)
     const port = desk.server.address().port
+    await prepare?.(context)
     const page = await context.newPage()
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('dialog', (d) => d.accept())
@@ -126,6 +127,177 @@ test('managed browser sessions', async (t) => {
   const selected = async (page, name) =>
     expect(button(page, name)).toHaveAttribute('aria-pressed', 'true')
   await t.test(
+    'Alpha 5 choices seed shared settings once, focus remains local and takeover reloads preferences',
+    async (t) => {
+      const { page, url, port } = await launch(
+        t,
+        undefined,
+        {},
+        async (context) => {
+          await context.addInitScript(() => {
+            localStorage.setItem('desk.palette', 'Sienna')
+            localStorage.setItem('desk.proofSize', '22')
+            localStorage.setItem('desk.focus', 'on')
+          })
+        },
+      )
+      const click = (name) => button(page, name).click()
+      const saved = () =>
+        expect(page.getByText('Saved to Playground')).toBeVisible()
+      await selected(page, 'Worksheet 1')
+      await selected(page, 'Focus mode')
+      await click('Settings')
+      await selected(page, 'Sienna')
+      await expect(page.getByText('22 px')).toBeVisible()
+      await click('Iris')
+      await page.getByLabel('Proof display').selectOption('Plain')
+      await click('Editor')
+      await page.getByLabel('Preamble', { exact: true }).selectOption('Custom')
+      const text = 'import Std\n\n-- settings · α\n'
+      await page.getByLabel('Worksheet preamble').fill(text)
+      await click('Playground')
+      await click('New worksheet')
+      await selected(page, 'Worksheet 2')
+      const { post } = await connect(port)
+      assert.equal((await post('load')).text, text)
+      await click('Close worksheet')
+      await selected(page, 'Worksheet 1')
+      assert.equal((await post('load')).text, '')
+      await click('Settings')
+      await click('Storage & recovery')
+      await expect(page.getByText(/0 in Trash/)).toBeVisible()
+      await page.getByLabel('Retention').selectOption('14')
+      await saved()
+      const second = await browser.newPage()
+      t.after(() => second.close())
+      await second.goto(url)
+      await expect(button(second, 'Take over')).toBeVisible()
+      await expect(button(second, 'Focus mode')).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      )
+      await selected(second, 'Plain text')
+      await button(second, 'Settings').click()
+      await selected(second, 'Iris')
+      await button(second, 'Storage & recovery').click()
+      await expect(second.getByLabel('Retention')).toHaveValue('14')
+      await expect(second.getByLabel('Retention')).toBeDisabled()
+      await button(second, 'Playground').click()
+      await click('Reset')
+      await saved()
+      await expect(page.getByLabel('Retention')).toHaveValue('7')
+      await button(second, 'Take over').click()
+      await button(second, 'Take over editing').click()
+      await expect(button(second, 'New worksheet')).toBeVisible()
+      await button(second, 'Settings').click()
+      await button(second, 'Storage & recovery').click()
+      await expect(second.getByLabel('Retention')).toHaveValue('7')
+      await button(second, 'Editor').click()
+      await expect(second.getByLabel('Worksheet preamble')).toHaveValue(text)
+      await button(second, 'Reset').click()
+      await button(second, 'Cancel').click()
+      await expect(second.getByLabel('Worksheet preamble')).toHaveValue(text)
+      await button(second, 'Reset').click()
+      await button(second, 'Reset editor').click()
+      await expect(second.getByLabel('Preamble', { exact: true })).toHaveValue(
+        'Empty',
+      )
+      await button(second, 'Appearance').click()
+      await selected(second, 'Iris')
+      await expect(second.getByText('Saved to Playground')).toBeVisible()
+    },
+  )
+  await t.test(
+    'editor settings apply to existing and future models without changing their source or undo',
+    async (t) => {
+      const { page, port, edit } = await launch(t)
+      const { post } = await connect(port)
+      const click = (name) => button(page, name).click()
+      const toggle = (name) =>
+        page.getByRole('switch', { name, exact: true }).click()
+      await selected(page, 'Worksheet 1')
+      await edit('-- keep')
+      await expect.poll(async () => (await post('load')).text).toBe('-- keep')
+      await click('New worksheet')
+      await selected(page, 'Worksheet 2')
+      await click('Settings')
+      await click('Editor')
+      await page.getByLabel('Indentation').selectOption('4')
+      await page.getByLabel('Line spacing').selectOption('Relaxed')
+      await click('Display')
+      await toggle('Line numbers')
+      await toggle('Minimap')
+      await click('Typing')
+      await toggle('Unicode abbreviations')
+      await toggle('Bracket pairing')
+      await expect(page.getByText('Saved to Playground')).toBeVisible()
+      await click('Playground')
+      const exercise = async () => {
+        await expect(page.locator('#code .line-numbers')).toHaveCount(0)
+        await expect(page.locator('#code .minimap').first()).toBeVisible()
+        await editor(page).focus()
+        await page.keyboard.press('Control+a')
+        await page.keyboard.press('Backspace')
+        await page.keyboard.press('Tab')
+        await page.keyboard.type('\\r (')
+        await page.keyboard.press('Control+s')
+        await expect
+          .poll(async () => (await post('load')).text)
+          .toBe('    \\r (')
+      }
+      await click('Worksheet 1')
+      await selected(page, 'Worksheet 1')
+      assert.equal((await post('load')).text, '-- keep')
+      await editor(page).focus()
+      await page.keyboard.press('Control+z')
+      await expect(page.locator('#code .view-lines')).not.toContainText('keep')
+      await exercise()
+      await click('New worksheet')
+      await selected(page, 'Worksheet 3')
+      await exercise()
+      await click('Settings')
+      await click('Editor')
+      await click('Reset')
+      await expect(page.getByText('Saved to Playground')).toBeVisible()
+      await click('Playground')
+      await editor(page).focus()
+      await page.keyboard.press('Control+a')
+      await page.keyboard.type('\\r')
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Control+s')
+      await expect.poll(async () => (await post('load')).text).toBe('→')
+    },
+  )
+  await t.test(
+    'settings save failure is visible, retries after lost reply and never substitutes an old template',
+    async (t) => {
+      const { page, port } = await launch(t)
+      const click = (name) => button(page, name).click()
+      await selected(page, 'Worksheet 1')
+      await click('Settings')
+      await click('Editor')
+      await page.getByLabel('Preamble', { exact: true }).selectOption('Custom')
+      await expect(page.getByText('Saved to Playground')).toBeVisible()
+      await page.route(
+        '**/api/preferences',
+        async (route) => {
+          await route.fetch()
+          await route.abort()
+        },
+        { times: 1 },
+      )
+      await page.getByLabel('Worksheet preamble').fill('-- retained')
+      await expect(button(page, 'Retry settings')).toBeVisible()
+      await click('Retry settings')
+      await expect(page.getByText('Saved to Playground')).toBeVisible()
+      await click('Playground')
+      await click('New worksheet')
+      await selected(page, 'Worksheet 2')
+      const { post } = await connect(port)
+      assert.equal((await post('load')).text, '-- retained')
+    },
+  )
+  await t.test(
     'a normal stop leaves the next launch editable before lease timeout',
     async (t) => {
       const { page, edit, port, url, restart } = await launch(t)
@@ -195,6 +367,13 @@ test('managed browser sessions', async (t) => {
         )
       }
       await tap('Settings')
+      await tap('Editor')
+      await tap('Display')
+      await page.reload()
+      await selected(page, 'Editor')
+      await selected(page, 'Display')
+      await tap('Storage & recovery')
+      await expect(page.getByLabel('Retention')).toBeVisible()
       await tap('Shortcuts')
       await page.reload()
       await selected(page, 'Shortcuts')

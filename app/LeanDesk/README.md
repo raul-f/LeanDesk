@@ -1,4 +1,4 @@
-# Learning Lean · LeanDesk 0.7.0-alpha.5
+# Learning Lean · LeanDesk 0.7.0-alpha.6
 
 One private Playground with PostgreSQL persistence, Folio, Goal, Trace and optional Mathlib. Open multiple worksheets in one editing window. Other local windows can read saved copies or take over. Only open Lean code you trust.
 
@@ -52,12 +52,24 @@ If installation fails, review the first error and retry after correcting it. Run
 - The corners in the header toggle **Focus mode**. History, Download and worksheet actions move beside the tabs. Escape closes an open dialog or Find first, then exits Focus. The keyboard icon opens the shortcut list. The clock arrow beside the Lean version restarts Lean.
 - Drag the divider to resize the editor. With the divider focused, use the left and right arrows. Double-click it or press Enter to restore the default split. At widths up to 850 px, scroll down from the editor to see the Infoview.
 - Open **Settings → Appearance** to choose Jade, Azure, Sienna or Iris, switch between Light, Dark and System, set both typefaces and sizes, or turn off the wave. Reset restores the appearance defaults. The live example is a typography sample. On smaller screens the editor reduces its font size automatically.
-- Refreshing Settings reopens the same section in this tab. Select **Playground** or press Escape to leave Settings. The worksheet, its undo stack and pending saves stay active. In this build appearance preferences live in this browser. Sharing application preferences across devices is planned for Alpha 6.
+- Refreshing Settings reopens the same section in this tab. Select **Playground** or press Escape to leave Settings. The worksheet, its undo stack and pending saves stay active.
 - The editor footer shows the save state, a help button, the Lean environment and the cursor position. The Infoview footer controls text formatting and Copy. Its position identifies the displayed proof state while the cursor moves. Collapse hypotheses or messages with their headings. Error and warning counts remain visible when messages are collapsed.
+
+## Settings
+
+Open Alpha 6 first in the browser profile whose appearance and proof preferences you want to keep. Its first editing session initializes the PostgreSQL settings. Future sessions sharing that Playground read the saved choices. A read-only window can preview changes locally. Refresh it or take over to load the latest shared settings. Focus mode, split width, navigation, scroll, cursor and expansion stay local. Device access remains limited to the existing local server.
+
+- **Appearance** includes Goal or Trace and formatted or plain proof display. The controls in the Infoview update the same preferences.
+- **Editor → Worksheets** chooses Empty, Mathlib or Custom for new worksheets, including the automatic replacement for the final tab. Empty is the default. Mathlib adds `import Mathlib` and needs a prepared installation. Custom preserves up to 16,384 UTF-16 code units of Lean source. Use only trusted text. Existing worksheets, duplicates and restored copies keep their own source. Choose 2 or 4 spaces for indentation and Compact, Regular or Relaxed line spacing.
+- **Editor → Display** controls line numbers, wrapping, current-line highlighting, indentation guides, whitespace and the minimap.
+- **Editor → Typing** controls bracket pairing, matching brackets, Unicode abbreviations, hover information and font ligatures. The selected font determines which ligatures are available.
+- **Storage & recovery** sets retention for future closures. The header opens Trash. Archive and backup features are planned for Alpha 7.
+
+Changes apply immediately. Wait for **Saved to Playground** before closing the browser. If a settings write fails, keep the tab open and select **Retry settings** after reconnecting. Copy unsaved preamble text before reloading. Reset affects the current category and asks before removing a custom preamble. Temporary and file sessions keep their display and typing choices in the browser.
 
 ## Working with worksheets
 
-Use **+** for a new blank worksheet, **•••** for worksheet actions and **×** to close an unpinned worksheet, including one in the background. Rename, duplicate and move worksheets through the actions menu. Duplicate copies the text currently in the editor, including pending edits. Pinning prevents closure. Selecting a worksheet requests an immediate save of the old one. A dot marks a tab with pending work or a conflict. Wait for every dot to clear before exiting.
+Use **+** for a new worksheet, **•••** for worksheet actions and **×** to close an unpinned worksheet, including one in the background. Rename, duplicate and move worksheets through the actions menu. Duplicate copies the text currently in the editor, including pending edits. Pinning prevents closure. Selecting a worksheet requests an immediate save of the old one. A dot marks a tab with pending work or a conflict. Wait for every dot to clear before exiting.
 
 | Action | Shortcut |
 |---|---|
@@ -68,7 +80,7 @@ Use **+** for a new blank worksheet, **•••** for worksheet actions and **�
 
 Alt+R also reopens a worksheet when the browser receives the shortcut. Use Alt+U if a desktop overlay captures Alt+R. You can press either shortcut immediately after Close. If that close is still pending, LeanDesk will reopen only the worksheet being closed, provided it goes to Trash.
 
-Edited worksheets stay in **Trash** for seven days, even if you erased all the text. Untouched blank worksheets are discarded. Closing the final worksheet creates a blank replacement. Restore from Trash to resume the same worksheet. Browser drafts for closed or missing worksheets can be downloaded separately from Trash on the original device.
+Edited worksheets stay in **Trash** even if you erased all the text. Choose 1, 3, 7, 14, 30, 60 or 90 days, with seven days as the default. Changing this setting keeps existing expiry dates. Untouched worksheets are discarded, including unmodified preambles. Restore from Trash to resume the same worksheet. Browser drafts for closed or missing worksheets can be downloaded separately from Trash on the original device.
 
 A second browser tab opens read-only while an editor is active. It can inspect saved worksheets and download them. Refresh to see changes. **Take over** transfers editing and live Lean checking to that tab. Save first when possible. The previous editor becomes read-only when it detects the transfer. Its pending writes are rejected and unacknowledged drafts stay in that browser profile. Check History on the original device before discarding any drafts. A normal stop expires the editing lease immediately. If an old tab stays open, it can reconnect first and remain the editor. If PostgreSQL stops first, the next LeanDesk startup expires leases left over from before the database restart. If only the app crashes, the lease expires after 30 seconds without renewal. Refresh after that interval or explicitly take over.
 

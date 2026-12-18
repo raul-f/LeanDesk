@@ -4,6 +4,7 @@ import type {
   Input,
   Credentials,
   Board,
+  SavedSettings,
 } from '@leandesk/shared'
 
 type Read<T> = T | Promise<T>
@@ -12,6 +13,7 @@ type Read<T> = T | Promise<T>
 // are resolved by the server at startup, outside the storage contract.
 export interface PlaygroundStore {
   access(input: Input<'access'>): Promise<Board>
+  preferences(input: Input<'preferences'>): Promise<SavedSettings>
   change(input: Input<'change'>): Promise<Board>
   read(id: string): Promise<{ text: string; digest: string }>
   save(input: Input<'save'>): Promise<string>

@@ -1,120 +1,25 @@
-import { useState, useLayoutEffect, useEffect, type ReactNode } from 'react'
+import { useRef, useState, useLayoutEffect, type ReactNode } from 'react'
 import { I, Seal, Wave } from '../../components/art'
-import { usePref } from '../../hooks/usePref'
-import { palette, type Ed } from '../editor/editor'
+import {
+  books,
+  monos,
+  modes,
+  schemes,
+  defaults,
+  retentionDays,
+  maxPreamble,
+  startingText,
+  starters,
+  spacing,
+  type SettingsData,
+} from '@leandesk/shared'
+import type { useWorksheet } from '../playground/useWorksheet'
+import { Confirm } from '../../components/Confirm'
+import type { useAppearance } from './useAppearance'
 import './settings.css'
 
-const schemes = ['Jade', 'Azure', 'Sienna', 'Iris']
-const modes = ['Light', 'Dark', 'System']
-const books = ['Lora', 'Georgia', 'Inter']
-const monos = ['DM Mono', 'Consolas', 'System mono']
-const bookFonts = [
-  'Book,Georgia,serif',
-  'Georgia,serif',
-  'Interface,Arial,sans-serif',
-]
-const codeFonts = [
-  'Source,Consolas,monospace',
-  'Consolas,monospace',
-  'ui-monospace,monospace',
-]
-function useChoice(key: string, choices: string[]) {
-  const [value, set] = usePref(key, choices[0])
-  return [choices.includes(value) ? value : choices[0], set] as const
-}
-function useSize(key: string, initial: number) {
-  const [value, set] = usePref(key, String(initial))
-  const n = Number(value)
-  return [
-    Number.isInteger(n) && n >= 12 && n <= 28 ? n : initial,
-    (v: number) => set(String(v)),
-  ] as const
-}
-export function useAppearance(editor: Ed | undefined) {
-  const [mode, setMode] = useChoice('mode', modes)
-  const [color, setColor] = useChoice('palette', schemes)
-  const [book, setBook] = useChoice('proofFont', books)
-  const [mono, setMono] = useChoice('codeFont', monos)
-  const [proofSize, setProofSize] = useSize('proofSize', 19)
-  const [codeSize, setCodeSize] = useSize('codeSize', 16)
-  const [focus, setFocus] = usePref('focus', 'off')
-  const [art, setArt] = usePref('ornament', 'on')
-  const [night, setNight] = useState(
-    () => matchMedia('(prefers-color-scheme: dark)').matches,
-  )
-  const focused = focus === 'on',
-    ornament = art !== 'off'
-  const dark = mode === 'Dark' || (mode === 'System' && night)
-  useEffect(() => {
-    const q = matchMedia('(prefers-color-scheme: dark)')
-    const change = () => setNight(q.matches)
-    q.addEventListener('change', change)
-    return () => q.removeEventListener('change', change)
-  }, [])
-  useLayoutEffect(() => {
-    const root = document.documentElement
-    root.classList.toggle('dark', dark)
-    root.dataset.palette = color
-    palette(dark)
-  }, [dark, color])
-  useLayoutEffect(() => {
-    const style = document.documentElement.style
-    style.setProperty('--proof', bookFonts[books.indexOf(book)])
-    style.setProperty('--proof-size', proofSize + 'px')
-    style.setProperty('--code', codeFonts[monos.indexOf(mono)])
-    style.setProperty('--code-size', codeSize + 'px')
-  }, [book, proofSize, mono, codeSize])
-  useLayoutEffect(() => {
-    if (!editor) return
-    const apply = () => {
-      const small = innerWidth <= 640
-      const size = Math.max(
-        12,
-        codeSize - (small ? 3 : innerWidth <= 940 ? 1 : 0),
-      )
-      editor.updateOptions({
-        fontFamily: codeFonts[monos.indexOf(mono)],
-        fontSize: size,
-        lineHeight: Math.round(size * (innerHeight <= 800 ? 1.66 : 1.8)),
-        lineNumbersMinChars: small ? 3 : 4,
-        lineDecorationsWidth: small ? 11 : 20,
-        padding: { top: focused || innerHeight <= 800 ? 15 : 22, bottom: 20 },
-      })
-    }
-    apply()
-    window.addEventListener('resize', apply)
-    return () => window.removeEventListener('resize', apply)
-  }, [editor, mono, codeSize, focused])
-  return {
-    mode,
-    setMode,
-    color,
-    setColor,
-    dark,
-    book,
-    setBook,
-    mono,
-    setMono,
-    proofSize,
-    setProofSize,
-    codeSize,
-    setCodeSize,
-    focused,
-    ornament,
-    toggleFocus: () => setFocus(focused ? 'off' : 'on'),
-    toggleArt: () => setArt(ornament ? 'off' : 'on'),
-    reset: () => {
-      setMode('Light')
-      setColor('Jade')
-      setBook(books[0])
-      setMono(monos[0])
-      setCodeSize(16)
-      setProofSize(19)
-      setArt('on')
-      setFocus('off')
-    },
-  }
-}
+type Options = SettingsData['editor']
+type Worksheet = ReturnType<typeof useWorksheet>
 
 function Field({
   name,
@@ -160,23 +65,23 @@ function Toggle({
     </Field>
   )
 }
-function Face({
+function Face<T extends string>({
   label,
   options,
   value,
   change,
 }: {
   label: string
-  options: string[]
-  value: string
-  change: (v: string) => void
+  options: readonly T[]
+  value: T
+  change: (v: T) => void
 }) {
   return (
     <Field name={label}>
       <select
         aria-label={label}
         value={value}
-        onChange={(e) => change(e.target.value)}
+        onChange={(e) => change(options[e.target.selectedIndex])}
       >
         {options.map((n) => (
           <option key={n}>{n}</option>
@@ -261,22 +166,54 @@ export function Shortcuts({ managed }: { managed: boolean }) {
   )
 }
 
-export const settingsSections = ['Appearance', 'Shortcuts'] as const
+export const settingsSections = [
+  'Appearance',
+  'Editor',
+  'Storage & recovery',
+  'Shortcuts',
+] as const
 export type SettingsSection = (typeof settingsSections)[number]
 
 export function Settings({
   page,
   select,
   a,
-  managed,
+  worksheet,
 }: {
   a: ReturnType<typeof useAppearance>
-  managed: boolean
+  worksheet: Worksheet
   page: SettingsSection
   select: (page: SettingsSection) => void
 }) {
+  const { v, session } = worksheet
+  const { settings, board } = v
+  const [confirming, confirm] = useState(false)
+  const root = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    root.current?.scrollTo(0, 0)
+  }, [page])
+  const reset = () => {
+    confirm(false)
+    if (page === 'Appearance') a.change(defaults.appearance)
+    else if (page === 'Editor') {
+      const { starter, custom } = settings.editor
+      session.current?.configure({
+        ...settings,
+        editor:
+          board && !board.writer
+            ? { ...defaults.editor, starter, custom }
+            : defaults.editor,
+      })
+    } else if (page === 'Storage & recovery')
+      session.current?.configure({ ...settings, storage: defaults.storage })
+  }
+  const writable = !!board?.writer
+  const resettable =
+    page === 'Appearance' ||
+    page === 'Editor' ||
+    (page === 'Storage & recovery' && writable)
   return (
-    <main className="settings">
+    <main className="settings" ref={root}>
       <div className="prefs">
         <aside>
           <h1>Settings</h1>
@@ -288,7 +225,7 @@ export function Settings({
                 aria-pressed={page === n}
                 onClick={() => select(n)}
               >
-                <I n={i ? 'keys' : 'palette'} />
+                <I n={['palette', 'code', 'time', 'keys'][i]} />
                 {n}
               </button>
             ))}
@@ -298,14 +235,63 @@ export function Settings({
         <section className="prefsPanel">
           <div className="row spread">
             <h2>{page}</h2>
-            {page === 'Appearance' && (
-              <button className="ui tool" onClick={a.reset}>
+            {resettable && (
+              <button
+                className="ui tool"
+                disabled={!session.current}
+                onClick={() =>
+                  page === 'Editor' && settings.editor.custom && writable
+                    ? confirm(true)
+                    : reset()
+                }
+              >
                 <I n="restart" />
                 Reset
               </button>
             )}
           </div>
-          {page === 'Appearance' ? (
+          {page !== 'Shortcuts' && (
+            <div className="prefStatus" role="status">
+              {v.settingsError ? (
+                <>
+                  <span className="alarm">{v.settingsError}</span>{' '}
+                  {writable && (
+                    <button
+                      className="ui tool"
+                      onClick={() => session.current?.retrySettings()}
+                    >
+                      Retry settings
+                    </button>
+                  )}
+                </>
+              ) : !session.current ? (
+                worksheet.fatal || 'Opening settings…'
+              ) : !board ? (
+                'Local browser settings'
+              ) : !writable ? (
+                'Read-only · Preview changes in this tab only.'
+              ) : v.settingsPending ? (
+                'Saving settings…'
+              ) : (
+                <>
+                  <I n="checkcircle" /> Saved to Playground
+                </>
+              )}
+            </div>
+          )}
+          {confirming && (
+            <Confirm
+              title="Reset editor settings?"
+              action="Reset editor"
+              cancel={() => confirm(false)}
+              accept={reset}
+            >
+              This also removes your custom preamble. Existing worksheets stay
+              unchanged.
+            </Confirm>
+          )}
+          {!session.current && page !== 'Shortcuts' ? null : page ===
+            'Appearance' ? (
             <>
               <h3>Color scheme</h3>
               <div className="schemes">
@@ -314,7 +300,7 @@ export function Settings({
                     key={n}
                     className="ui"
                     aria-pressed={n === a.color}
-                    onClick={() => a.setColor(n)}
+                    onClick={() => a.change({ palette: n })}
                   >
                     <span
                       className="chip"
@@ -340,7 +326,7 @@ export function Settings({
                       key={m}
                       className="ui"
                       aria-pressed={a.mode === m}
-                      onClick={() => a.setMode(m)}
+                      onClick={() => a.change({ mode: m })}
                     >
                       <I n={['sun', 'moon', 'monitor'][i]} />
                       {m}
@@ -350,36 +336,48 @@ export function Settings({
               </Field>
               <Toggle
                 label="Focus mode"
-                note="Make more room for the editor and Infoview."
+                note="Only on this device."
                 value={a.focused}
                 change={a.toggleFocus}
               />
               <Toggle
                 label="Mathematical ornament"
                 value={a.ornament}
-                change={a.toggleArt}
+                change={() => a.change({ ornament: !a.ornament })}
               />
               <Face
                 label="Proof typeface"
                 options={books}
                 value={a.book}
-                change={a.setBook}
+                change={(proofFont) => a.change({ proofFont })}
               />
               <Size
                 label="Proof size"
                 value={a.proofSize}
-                change={a.setProofSize}
+                change={(proofSize) => a.change({ proofSize })}
               />
               <Face
                 label="Editor typeface"
                 options={monos}
                 value={a.mono}
-                change={a.setMono}
+                change={(codeFont) => a.change({ codeFont })}
               />
               <Size
                 label="Editor size"
                 value={a.codeSize}
-                change={a.setCodeSize}
+                change={(codeSize) => a.change({ codeSize })}
+              />
+              <Face
+                label="Proof view"
+                options={['Goal', 'Trace'] as const}
+                value={settings.appearance.infoview}
+                change={(infoview) => a.change({ infoview })}
+              />
+              <Face
+                label="Proof display"
+                options={['Formatted', 'Plain'] as const}
+                value={settings.appearance.format}
+                change={(format) => a.change({ format })}
               />
               <div className="sample">
                 <div>
@@ -390,11 +388,249 @@ export function Settings({
                 </div>
               </div>
             </>
+          ) : page === 'Editor' ? (
+            <EditorSettings worksheet={worksheet} />
+          ) : page === 'Storage & recovery' ? (
+            <Storage worksheet={worksheet} />
           ) : (
-            <Shortcuts managed={managed} />
+            <Shortcuts managed={!!board} />
           )}
         </section>
       </div>
     </main>
+  )
+}
+
+const display = [
+  ['numbers', 'Line numbers'],
+  ['wrap', 'Word wrap'],
+  ['highlight', 'Highlight current line'],
+  ['guides', 'Indent guides'],
+  ['whitespace', 'Show whitespace'],
+  ['minimap', 'Minimap'],
+] as const
+const typing = [
+  ['pair', 'Bracket pairing'],
+  ['match', 'Highlight matching brackets'],
+  ['unicode', 'Unicode abbreviations'],
+  ['hover', 'Hover information'],
+  ['ligatures', 'Font ligatures'],
+] as const
+
+function EditorSettings({
+  worksheet: { session, v },
+}: {
+  worksheet: Worksheet
+}) {
+  const [tab, setTab] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('desk.editorSection')
+      if (saved === 'Display' || saved === 'Typing') return saved
+    } catch {}
+    return 'Worksheets'
+  })
+  const select = (name: string) => {
+    setTab(name)
+    try {
+      sessionStorage.setItem('desk.editorSection', name)
+    } catch {}
+  }
+  const e = v.settings.editor
+  const change = (patch: Partial<Options>) =>
+    session.current?.configure({ ...v.settings, editor: { ...e, ...patch } })
+  const editable = !!v.board?.writer
+  const custom = e.starter === 'Custom'
+  return (
+    <>
+      <div className="seg prefTabs" role="group" aria-label="Editor settings">
+        {['Worksheets', 'Display', 'Typing'].map((t) => (
+          <button
+            className="ui"
+            key={t}
+            aria-pressed={tab === t}
+            onClick={() => select(t)}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      {tab === 'Worksheets' ? (
+        <>
+          {v.board ? (
+            <>
+              <Field
+                name="New worksheet"
+                note="Applies only to future worksheets."
+              >
+                <select
+                  aria-label="Preamble"
+                  disabled={!editable}
+                  value={e.starter}
+                  onChange={(ev) =>
+                    change({ starter: starters[ev.target.selectedIndex] })
+                  }
+                >
+                  {starters.map((n) => (
+                    <option key={n}>{n}</option>
+                  ))}
+                </select>
+              </Field>
+              <label htmlFor="preamble" className="prefLabel">
+                Worksheet preamble
+              </label>
+              <textarea
+                id="preamble"
+                rows={5}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                autoComplete="off"
+                readOnly={!custom || !editable}
+                maxLength={maxPreamble}
+                placeholder={
+                  custom ? 'Enter Lean source here' : 'A blank worksheet'
+                }
+                onKeyDown={(ev) => {
+                  if (
+                    (ev.ctrlKey || ev.metaKey) &&
+                    ev.key.toLowerCase() === 's'
+                  ) {
+                    ev.preventDefault()
+                    if (editable) void session.current?.retrySettings()
+                  }
+                }}
+                value={startingText(e)}
+                onChange={(ev) => change({ custom: ev.target.value })}
+              />
+              <div className="prefHint">
+                <p>
+                  {custom && e.custom.length >= maxPreamble
+                    ? 'Preamble length limit reached. Check the end of the text.'
+                    : custom
+                      ? 'Lean checks this text when you open a new worksheet. Only use code you trust.'
+                      : 'Choose Custom to enter your own starting text.'}
+                </p>
+                {editable && !e.custom && (
+                  <button
+                    className="ui tool"
+                    onClick={() =>
+                      change({
+                        starter: 'Custom',
+                        custom: 'variable {X Y : Type}\n\n',
+                      })
+                    }
+                  >
+                    <I n="code" />
+                    Try example
+                  </button>
+                )}
+              </div>
+              {e.starter === 'Mathlib' && v.mathlib !== 'ready' && (
+                <p className="alarm">
+                  Mathlib is unavailable. New worksheets will keep the import
+                  and report an error until Mathlib is ready.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="prefNote">
+              New worksheet templates require the PostgreSQL Playground.
+            </p>
+          )}
+          <Field name="Indentation">
+            <select
+              aria-label="Indentation"
+              value={e.indent}
+              onChange={(ev) =>
+                change({ indent: ev.target.value === '4' ? 4 : 2 })
+              }
+            >
+              <option value="2">2 spaces</option>
+              <option value="4">4 spaces</option>
+            </select>
+          </Field>
+          <Face
+            label="Line spacing"
+            options={spacing}
+            value={e.spacing}
+            change={(spacing) => change({ spacing })}
+          />
+        </>
+      ) : (
+        <>
+          {(tab === 'Display' ? display : typing).map(([key, label]) => (
+            <Toggle
+              key={key}
+              label={label}
+              value={e[key]}
+              change={() => change({ [key]: !e[key] })}
+              note={
+                key === 'ligatures'
+                  ? 'Requires a typeface with coding ligatures.'
+                  : key === 'unicode'
+                    ? 'Expand Lean abbreviations with Tab or Space.'
+                    : undefined
+              }
+            />
+          ))}
+        </>
+      )}
+    </>
+  )
+}
+
+function Storage({ worksheet: { v, session } }: { worksheet: Worksheet }) {
+  const board = v.board
+  if (!board)
+    return (
+      <p className="prefNote">
+        Trash and shared settings require the PostgreSQL Playground.
+      </p>
+    )
+  const days = v.settings.storage.days
+  return (
+    <>
+      <div className="prefDatabase">
+        <I n="book" />
+        <div>
+          <strong>PostgreSQL</strong>
+          <p>
+            Playground · {board.tabs.length} open · {board.trash.length} in
+            Trash
+          </p>
+        </div>
+      </div>
+      <h3>Trash</h3>
+      <Field
+        name="Keep closed worksheets"
+        note="Applies when you close an edited worksheet."
+      >
+        <select
+          disabled={!board.writer}
+          aria-label="Retention"
+          value={days}
+          onChange={(ev) =>
+            session.current?.configure({
+              ...v.settings,
+              storage: { days: retentionDays[ev.target.selectedIndex] },
+            })
+          }
+        >
+          {retentionDays.map((n) => (
+            <option value={n} key={n}>
+              {n} {n === 1 ? 'day' : 'days'}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <p className="prefNote">
+        Worksheets already in Trash keep their expiry dates. Untouched
+        worksheets are discarded immediately, even when they contain a preamble.
+      </p>
+      <p className="prefNote">
+        Use Trash in the header to restore a worksheet. Session history stays in
+        this browser tab.
+      </p>
+    </>
   )
 }
