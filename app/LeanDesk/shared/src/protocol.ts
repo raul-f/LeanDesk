@@ -19,7 +19,11 @@ export const worksheet = z
   )
 const environment = z.enum(['core', 'mathlib'])
 export type Environment = z.infer<typeof environment>
+export const automaticLimit = 3
+export const maxLimit = 8
+const limit = index.max(maxLimit)
 const status = z.object({
+  loaded: z.array(z.uuid()).optional(),
   workspace: z.string(),
   engine: z.string(),
   online: z.boolean(),
@@ -61,9 +65,11 @@ const tab = z.object({
   id: z.uuid(),
   title,
   pinned: z.boolean(),
+  suspended: z.boolean(),
   digest: counter,
 })
 const board = z.object({
+  limit,
   active: z.uuid(),
   revision: counter,
   generation: counter,
@@ -75,6 +81,10 @@ export type Board = z.infer<typeof board>
 const target = z.object({ id: z.uuid() })
 const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('new') }),
+  z.strictObject({ type: z.literal('limit'), limit }),
+  target
+    .extend({ type: z.literal('suspend'), suspended: z.boolean() })
+    .strict(),
   target.extend({ type: z.literal('select') }).strict(),
   target.extend({ type: z.literal('duplicate'), text: worksheet }).strict(),
   target.extend({ type: z.literal('rename'), title }).strict(),
@@ -119,6 +129,8 @@ export const requests = {
     kind: saveKind.optional(),
   }),
   sync: z.strictObject({
+    id: z.uuid().optional(),
+    sequence: index.optional(),
     text: worksheet,
     environment: environment.optional(),
   }),
@@ -144,7 +156,14 @@ export const responses = {
   history: z.array(revision),
   revision: z.object({ text: worksheet }),
   save: z.object({ digest: z.string() }),
-  sync: z.object({ token: z.string(), generation: index, engine: z.string() }),
+  sync: z.object({
+    token: z.string(),
+    generation: index,
+    engine: z.string(),
+    id: z.uuid().optional(),
+    sequence: index.optional(),
+    loaded: z.array(z.uuid()).optional(),
+  }),
   hover: hoverInfo,
   goal: z.object({ goals }),
   diagnostics: z.object({ messages: z.array(message) }),

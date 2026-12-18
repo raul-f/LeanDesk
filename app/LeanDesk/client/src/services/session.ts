@@ -1,5 +1,6 @@
 import { create, mark, modelFor, type Ed } from '../features/editor/editor'
 import { attachHover } from '../features/editor/hover'
+import { automaticLimit } from '@leandesk/shared'
 import type {
   Action,
   Board,
@@ -144,6 +145,8 @@ export function start(
     first,
     {
       text: () => doc.text,
+      id: () => active,
+      suspended: () => !!board?.tabs.find((t) => t.id === active)?.suspended,
       point: pos,
       mark: (messages) => mark(ed, messages),
     },
@@ -275,6 +278,21 @@ export function start(
       if (disposed || !board.writer) return
       board = result
       show(result.active)
+      if (action.type === 'suspend' && action.id === active) lean.sync()
+      if (
+        action.type === 'suspend' ||
+        action.type === 'limit' ||
+        action.type === 'close'
+      ) {
+        const checkable = new Set(
+          result.tabs.filter((t) => !t.suspended).map((t) => t.id),
+        )
+        emit({
+          loaded: view.loaded
+            ?.filter((id) => checkable.has(id))
+            .slice(-(result.limit || automaticLimit)),
+        })
+      }
       if (action.type === 'close') {
         const closed = slots.get(action.id)
         closed?.doc.dispose()

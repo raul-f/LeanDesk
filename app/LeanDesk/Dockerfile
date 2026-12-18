@@ -48,6 +48,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && mkdir /mathlib && chown node:node /mathlib
 COPY scripts/environment.mjs scripts/mathlib.mjs scripts/mathlib-lock.json ./scripts/
 COPY tests/mathlib.test.mjs ./tests/
+COPY tests/checking-benchmark.mjs ./tests/
 COPY tests/examples/harness.mjs ./tests/examples/
 COPY --from=production-deps /app/node_modules ./node_modules
 COPY server/migrations/ ./server/migrations/

@@ -1,4 +1,4 @@
-# LeanDesk 0.7.0-alpha.3 · Architecture
+# LeanDesk 0.7.0-alpha.4 · Architecture
 
 The app serves one trusted local Playground. Run npm from the LeanDesk application directory. npm workspaces link three packages under one lockfile.
 
@@ -13,6 +13,10 @@ The app serves one trusted local Playground. Run npm from the LeanDesk applicati
 
 ## Editing and checking
 
+The server keeps recently used worksheets in access order. Opening a document after eviction assigns a fresh URI. Diagnostics must match both URI and version. Changing the active document invalidates query tokens even when two sources are identical. The writer supplies a sequence number to reject out-of-order syncs. Eviction and suspension send didClose. A writer handoff releases the previous buffers.
+
+The existing checking_suspended column stores suspension per worksheet. The checking preference sets a shared limit from 1 to 8. Zero selects automatic management with up to three loaded worksheets. The PostgreSQL Playground uses the prepared Mathlib environment when available and falls back to Core if setup is missing or fails the availability check.
+
 1. The server loads the current document and returns its stable identity and revision in the existing digest field. The client can offer earlier drafts for that workspace.
 2. Monaco reports its current text to the document service. Edits update local recovery storage immediately and start independent timers for Lean sync (175 ms) and autosave (1.5 seconds). Each write supplies the last acknowledged revision, new text and save kind.
 3. A sync reply carries a token for that in-memory version. Goal, Trace, hover and file diagnostic queries use the token. Monaco requests Lean’s textDocument/hover on demand. A cancelled hover or empty response leaves the Infoview unchanged. Cursor motion cancels obsolete goal queries. New document versions invalidate old results.
@@ -21,7 +25,7 @@ The app serves one trusted local Playground. Run npm from the LeanDesk applicati
 
 ## Optional Lake project
 
-Managed mode uses a temporary Lean directory and virtual worksheet URI. The text travels via LSP. Core runs `lean --server` in that directory. Mathlib runs `lake serve` in the selected installation. Lake passes its executable path and the dependency search paths to Lean and its workers. This avoids relying on discovery of an extensionless Lake executable on Windows. In Mathlib mode the server passes a virtual `Practice/Workspace.lean` URI in a generated Lake project and supplies the buffer via LSP. Lean performs Lake file setup with dependency builds disabled on open. No worksheet copy or custom Lake configuration is written into the dependency tree by the editor.
+Managed mode uses a temporary Lean directory and one language server with distinct virtual worksheet URIs. The text travels via LSP. Core runs `lean --server` in that directory. Mathlib runs `lake serve` in the selected installation. Lake passes its executable path and the dependency search paths to Lean and its workers. This avoids relying on discovery of an extensionless Lake executable on Windows. In Mathlib mode the server passes a virtual worksheet URI in a generated Lake project and supplies the buffer via LSP. Lean performs Lake file setup with dependency builds disabled on open. No worksheet copy or custom Lake configuration is written into the dependency tree by the editor.
 
 The standalone installer checks the pinned source archives, uses local path overrides for the upstream manifest and verifies a full import and proof. It publishes a platform-specific pointer only after success. Startup checks the marker and representative files. This is a quick availability probe. Missing individual modules can still surface during a check. The API accepts an environment name only. Clients cannot provide project paths or initiate installation.
 
@@ -35,7 +39,7 @@ Migration 002 adds a writer, expiry and generation to playground_state. All chan
 
 The first client acquires a 30-second lease. It renews every 2.2 seconds and attempts to release on pagehide. A takeover compares the last observed generation and increments it. Older saves, renewals, releases and Lean requests cannot take control back. These checks coordinate trusted local windows. They do not authenticate users. During a database outage the last known writer may continue local Lean checking. Existing tabs remain in memory and unsaved changes retry. Read-only clients inspect snapshots and never change the persisted selection.
 
-One Monaco editor attaches independent models on demand. Switching cancels the current checking requests and clears markers and proof state, while each document retains its own source and save queue. The server still has one virtual URI until Alpha 4. Closed edited worksheets expire after seven days. Expired rows are excluded from Trash and purged at the next writer acquisition.
+One Monaco editor attaches independent models on demand. Switching cancels the current checking requests and clears markers and proof state, while each document retains its own source and save queue. Closed edited worksheets expire after seven days. Expired rows are excluded from Trash and purged at the next writer acquisition.
 
 ## Explicit file fixtures
 

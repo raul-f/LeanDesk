@@ -1,9 +1,0 @@
-node_modules/
-.lake/
-*.tmp
-dist/
-test-results/
-playwright-report/
-*.log
-.env
-LeanDesk-data/

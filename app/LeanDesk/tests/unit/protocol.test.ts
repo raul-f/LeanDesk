@@ -96,3 +96,22 @@ it('validates managed actions, immutable identities and decimal generations', ()
       .success,
   ).toBe(false)
 })
+
+it('bounds the global limit and requires a real worksheet for suspension', () => {
+  const auth = { generation: '1', client: crypto.randomUUID() }
+  const valid = (action: unknown) =>
+    requests.change.safeParse({ auth, revision: '1', action }).success
+  for (const limit of [0, 1, 3, 8])
+    expect(valid({ type: 'limit', limit })).toBe(true)
+  for (const limit of [-1, 1.5, 9, '3'])
+    expect(valid({ type: 'limit', limit })).toBe(false)
+  expect(
+    valid({ type: 'suspend', id: crypto.randomUUID(), suspended: true }),
+  ).toBe(true)
+  expect(valid({ type: 'suspend', id: 'Worksheet 1', suspended: true })).toBe(
+    false,
+  )
+  expect(
+    requests.sync.safeParse({ text: '', id: '../file', sequence: 1 }).success,
+  ).toBe(false)
+})

@@ -1,2 +1,12 @@
 .obsidian/
 app/LeanDesk-data/
+# LeanDesk (including nested npm workspaces)
+/app/LeanDesk/**/node_modules/
+/app/LeanDesk/**/.lake/
+/app/LeanDesk/**/*.tmp
+/app/LeanDesk/**/dist/
+/app/LeanDesk/**/test-results/
+/app/LeanDesk/**/playwright-report/
+/app/LeanDesk/**/*.log
+/app/LeanDesk/**/.env
+/app/LeanDesk/**/LeanDesk-data/

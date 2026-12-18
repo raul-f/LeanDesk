@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import {
   worksheet,
+  maxLimit,
   type Board,
   type Credentials,
   type Input,
@@ -78,7 +79,7 @@ export function playground(pool: Pool, workspace: string) {
       Board['tabs'][number] & { expires: Date | null }
     >(
       `
-      SELECT d.id,d.title,d.revision AS digest,t.pinned,t.expires_at AS expires
+      SELECT d.id,d.title,d.revision AS digest,t.pinned,t.checking_suspended AS suspended,t.expires_at AS expires
       FROM playground_worksheets t JOIN documents d ON d.id=t.document_id
       WHERE t.workspace_id=$1 AND (is_open OR expires_at>clock_timestamp())
       ORDER BY closed_at DESC NULLS FIRST,position`,
@@ -90,7 +91,16 @@ export function playground(pool: Pool, workspace: string) {
       if (expires) trash.push({ ...tab, expires: expires.toISOString() })
       else tabs.push(tab)
     }
+    const {
+      rows: [setting],
+    } = await db.query(
+      "SELECT settings FROM preferences WHERE category='checking'",
+    )
+    const limit = setting?.settings.limit ?? 0
+    if (!Number.isInteger(limit) || limit < 0 || limit > maxLimit)
+      throw problem(409, 'Invalid checking limit.')
     return {
+      limit,
       tabs,
       trash,
       active: s.active,
@@ -218,7 +228,13 @@ export function playground(pool: Pool, workspace: string) {
         )
         s.active = d.id
       }
-      if (a.type === 'new') await create()
+      if (a.type === 'limit') {
+        await db.query(
+          `INSERT INTO preferences(category,settings) VALUES('checking',jsonb_build_object('limit',$1::integer))
+          ON CONFLICT(category) DO UPDATE SET settings=preferences.settings||excluded.settings,version=preferences.version+1`,
+          [a.limit],
+        )
+      } else if (a.type === 'new') await create()
       else if (a.type === 'restore') {
         const { rowCount } = await db.query(
           `UPDATE playground_worksheets SET closed_at=NULL,expires_at=NULL,position=$3
@@ -245,6 +261,12 @@ export function playground(pool: Pool, workspace: string) {
             await db.query(
               'UPDATE documents SET title=$2,updated_at=clock_timestamp() WHERE id=$1',
               [a.id, a.title],
+            )
+            break
+          case 'suspend':
+            await db.query(
+              'UPDATE playground_worksheets SET checking_suspended=$2 WHERE document_id=$1',
+              [a.id, a.suspended],
             )
             break
           case 'pin':

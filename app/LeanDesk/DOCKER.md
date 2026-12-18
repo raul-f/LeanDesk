@@ -1,8 +1,8 @@
-# LeanDesk 0.7.0-alpha.3 · Windows and Docker
+# LeanDesk 0.7.0-alpha.4 · Windows and Docker
 
-## Updating from Alpha 2
+## Updating from Alpha 3
 
-Wait for Saved, close the old browser tabs and stop the running application before updating. Keep the same Compose project, pgdata and dbkey. The first Alpha 3 startup adds migration 002 automatically. The preceding server will reject that newer schema. Download valuable work before testing. Automatic backups are still pending.
+Wait for Saved, close the old browser tabs and stop the running application before updating. Keep the same Compose project, pgdata and dbkey. Alpha 4 uses the existing Alpha 3 schema. Apply the patch from the Learning Lean repository root, then run Start.cmd from app/LeanDesk. Download valuable work before testing. Automatic backups are still pending.
 
 ## First launch
 
@@ -59,7 +59,7 @@ docker compose run --rm --no-deps leandesk node --test tests/mathlib.test.mjs
 docker compose up -d --wait
 ~~~
 
-Refresh the browser and choose Mathlib. If necessary append --repair to the install command. Native setup is in the [README](README.md#optional-mathlib).
+Restart LeanDesk and refresh the browser. The PostgreSQL Playground selects the prepared installation automatically. If necessary append --repair to the install command. Native setup is in the [README](README.md#optional-mathlib).
 
 ## Troubleshooting and isolated checks
 
@@ -67,7 +67,7 @@ Refresh the browser and choose Mathlib. If necessary append --repair to the inst
 - With Docker running and the image built, a temporary Playground can run without PostgreSQL. Stop the normal app, run the command below and open the loopback URL in your browser. Download work before leaving. Ctrl+C ends the temporary process.
 - The normal app uses port 8765. Stop any conflicting server. To change the port set LEANDESK_PORT in PowerShell before each Compose launch. The native Node option is --port.
 - On Linux the default container UID is 1000. For an existing Mathlib volume keep its original numeric owner via LEANDESK_DOCKER_USER if needed.
-- npm.cmd run test:docker builds the application with a random Compose project, new volumes and a free port. It runs 20 examples, checks takeover and forces container recreation to verify both worksheets and pin state. The test deletes only its own project volumes. npm.cmd run test:db and npm.cmd run test:db:browser each use a separate disposable database after a native build. The browser test also needs native Lean and Playwright Chromium.
+- npm.cmd run test:docker builds the application with a random Compose project, new volumes and a free port. It runs 20 examples, checks takeover, switching and stale requests, then forces container recreation to verify worksheets, pins, suspension and the load limit. The test deletes only its own project volumes. npm.cmd run test:db and npm.cmd run test:db:browser each use a separate disposable database after a native build. The browser test also needs native Lean and Playwright Chromium.
 
 ~~~powershell
 docker compose run --rm --service-ports --no-deps leandesk node server/dist/index.mjs --temporary

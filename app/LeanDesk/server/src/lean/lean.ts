@@ -1,6 +1,11 @@
 import { WorkspaceProcesses } from './processes'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { hoverInfo, type Msg, type Point } from '@leandesk/shared'
+import {
+  automaticLimit,
+  hoverInfo,
+  type Msg,
+  type Point,
+} from '@leandesk/shared'
 
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -26,18 +31,41 @@ type Diagnostics = {
   isIncremental?: boolean
   diagnostics: Msg[]
 }
+type BufferState = {
+  id: string
+  uri: string
+  version: number
+  text: string
+  messages: Msg[]
+}
 export type PlainGoal = { goals: string[] } | null
 // One language-server connection per workspace. Only the current process can publish results.
 export class Lean {
   readonly processes = new WorkspaceProcesses()
   root: string
-  uri: string
+  private readonly buffers = new Map<string, BufferState>()
+  private active?: BufferState
+  private loading?: string
+  private serial = 0
+  private ticket = 0
+  private limit = automaticLimit
+  private failures = new Map<string, number[]>()
+  get loaded() {
+    return [...this.buffers.keys()].filter(Boolean)
+  }
+  get uri() {
+    return this.active?.uri ?? pathToFileURL(this.file).href
+  }
+  get synced() {
+    return this.active?.text ?? null
+  }
+  get messages() {
+    return this.active?.messages ?? []
+  }
   project: string | null = null
   pending: Map<number, Pending>
   seq: number
   ready: Promise<void> | null
-  synced: string | null
-  messages: Msg[]
   token: string | null
   version: number
   generation: number
@@ -48,12 +76,9 @@ export class Lean {
     private readonly file: string,
   ) {
     this.root = workspace
-    this.uri = pathToFileURL(file).href
     this.pending = new Map()
     this.seq = 0
     this.ready = null
-    this.synced = null
-    this.messages = []
     this.token = null
     this.version = 0
     this.generation = 0
@@ -65,20 +90,60 @@ export class Lean {
     this.stop('Superseded')
     this.project = project
     this.root = project ?? this.workspace
-    // The editor sends the authoritative buffer via didOpen. Never mirror
-    // personal data to the replaceable environment, even on a failed switch.
-    this.uri = pathToFileURL(
-      project ? join(project, 'Practice', 'Workspace.lean') : this.file,
-    ).href
+  }
+  // Insertion order is least to most recently selected. Leaving the
+  // active editor cancels its queries, but the worker may remain warm.
+  private invalidate() {
+    this.version++
+    this.token = null
+    for (const req of this.pending.values())
+      if (req.method !== 'initialize') req.cancel(new Error('Superseded'))
+  }
+  deactivate() {
+    if (this.active) {
+      this.invalidate()
+      this.active = undefined
+    }
+  }
+  private drop(id: string) {
+    if (this.loading === id) {
+      this.ticket++
+      this.loading = undefined
+    }
+    const doc = this.buffers.get(id)
+    if (!doc) return
+    if (this.active === doc) this.deactivate()
+    this.buffers.delete(id)
+    if (this.child)
+      this.send({
+        method: 'textDocument/didClose',
+        params: { textDocument: { uri: doc.uri } },
+      })
+  }
+  reconcile(allowed: Set<string>, limit: number) {
+    this.limit = limit || automaticLimit
+    if (this.loading && !allowed.has(this.loading)) this.drop(this.loading)
+    for (const id of this.buffers.keys()) if (!allowed.has(id)) this.drop(id)
+    this.trim()
+  }
+  private trim() {
+    while (this.buffers.size > this.limit)
+      this.drop(this.buffers.keys().next().value!)
+  }
+  retry() {
+    this.failures.clear()
   }
   stop(reason = 'Lean stopped') {
     const proc = this.child
     this.child = null
     this.ready = null
-    this.synced = null
+    this.ticket++
+    this.loading = undefined
+    this.buffers.clear()
+    this.active = undefined
+    this.version++
     this.token = null
     this.problem = reason
-    this.messages = []
     for (const p of this.pending.values()) p.reject(new Error(reason))
     this.pending.clear()
     this.processes.stop(proc, true)
@@ -163,16 +228,22 @@ export class Lean {
         this.send({ id: m.id, result })
       } else if (m.method === 'textDocument/publishDiagnostics') {
         const p = m.params as Diagnostics
-        const matches =
-          p.uri === this.uri ||
-          (process.platform === 'win32' &&
-            p.uri?.startsWith('file:') &&
-            fileURLToPath(p.uri).toLowerCase() ===
-              fileURLToPath(this.uri).toLowerCase())
-        if (matches && (p.version == null || p.version === this.version)) {
-          this.messages = p.isIncremental
-            ? [...this.messages, ...p.diagnostics]
+        for (const doc of this.buffers.values()) {
+          if (p.version !== doc.version) continue
+          if (
+            p.uri !== doc.uri &&
+            !(
+              process.platform === 'win32' &&
+              p.uri?.startsWith('file:') &&
+              fileURLToPath(p.uri).toLowerCase() ===
+                fileURLToPath(doc.uri).toLowerCase()
+            )
+          )
+            continue
+          doc.messages = p.isIncremental
+            ? [...doc.messages, ...p.diagnostics]
             : p.diagnostics
+          break
         }
       }
       return
@@ -205,7 +276,16 @@ export class Lean {
     let buf = Buffer.alloc(0),
       log = ''
     const fail = (msg: string) => {
-      if (this.child === proc) this.stop(msg)
+      if (this.child !== proc) return
+      const id = this.loading ?? this.active?.id
+      if (id) {
+        const now = Date.now()
+        const recent = (this.failures.get(id) ?? []).filter(
+          (t) => now - t < 60000,
+        )
+        this.failures.set(id, [...recent, now])
+      }
+      this.stop(msg)
     }
     proc.once('error', (e) =>
       fail(
@@ -268,35 +348,80 @@ export class Lean {
       })
     return this.ready
   }
-  async sync(text: string, signal?: AbortSignal) {
-    const ready = this.start()
-    await ready
-    signal?.throwIfAborted()
-    if (this.ready !== ready) throw new Error('Lean restarted')
-    if (this.synced !== text) {
-      for (const req of this.pending.values())
-        req.cancel(new Error('Superseded'))
-      this.token = randomUUID()
-      const version = ++this.version
-      this.messages = []
-      const doc = { uri: this.uri, version }
-      if (this.synced == null)
-        this.send({
-          method: 'textDocument/didOpen',
-          params: {
-            ...(this.project ? { dependencyBuildMode: 'never' } : {}),
-            textDocument: { ...doc, text, languageId: 'lean4' },
-          },
-        })
-      else
-        this.send({
-          method: 'textDocument/didChange',
-          params: { textDocument: doc, contentChanges: [{ text }] },
-        })
-      this.synced = text
+  async sync(text: string, signal?: AbortSignal, id = '') {
+    const ticket = ++this.ticket
+    this.loading = id
+    const failures = this.failures.get(id)
+    if (
+      failures &&
+      failures.length >= 3 &&
+      Date.now() - failures.at(-3)! < 60000
+    ) {
+      this.loading = undefined
+      this.deactivate()
+      throw Object.assign(
+        new Error(
+          'Lean stopped repeatedly while checking this worksheet. Edit the source and use Restart Lean.',
+        ),
+        { status: 422 },
+      )
     }
-    if (!this.token) throw new Error('Superseded')
-    return { token: this.token, generation: this.generation }
+    const ready = this.start()
+    try {
+      await ready
+      signal?.throwIfAborted()
+      if (ticket !== this.ticket || this.ready !== ready)
+        throw new Error('Superseded')
+      let doc = this.buffers.get(id)
+      if (this.active !== doc || !doc || doc.text !== text) {
+        this.invalidate()
+        this.token = randomUUID()
+      }
+      if (!doc || doc.text !== text) {
+        const version = ++this.serial
+        // A new incarnation gets its own URI, including after LRU eviction.
+        // No worksheet source is ever written into the Lake project.
+        const uri =
+          doc?.uri ??
+          pathToFileURL(
+            id
+              ? join(
+                  this.root,
+                  'Practice',
+                  'Sheet' + id.replaceAll('-', '') + '_' + version + '.lean',
+                )
+              : this.project
+                ? join(this.root, 'Practice', 'Workspace.lean')
+                : this.file,
+          ).href
+        const opening = !doc
+        doc = { id, uri, text, version, messages: [] }
+        if (opening)
+          this.send({
+            method: 'textDocument/didOpen',
+            params: {
+              ...(this.project ? { dependencyBuildMode: 'never' } : {}),
+              textDocument: { uri, version, text, languageId: 'lean4' },
+            },
+          })
+        else
+          this.send({
+            method: 'textDocument/didChange',
+            params: {
+              textDocument: { uri, version },
+              contentChanges: [{ text }],
+            },
+          })
+      }
+      this.active = doc
+      this.buffers.delete(id)
+      this.buffers.set(id, doc)
+      this.trim()
+      if (!this.token) throw new Error('Superseded')
+      return { token: this.token, generation: this.generation }
+    } finally {
+      if (ticket === this.ticket) this.loading = undefined
+    }
   }
   async hover(token: string, position: Point, signal: AbortSignal) {
     this.assertCurrent(token)
@@ -324,7 +449,7 @@ export class Lean {
     this.assertCurrent(token)
     await this.request(
       'textDocument/waitForDiagnostics',
-      { uri: this.uri, version: this.version },
+      { uri: this.uri, version: this.active!.version },
       signal,
       300000,
     )

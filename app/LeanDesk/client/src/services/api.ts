@@ -6,6 +6,7 @@ import {
   type Route,
 } from '@leandesk/shared'
 export class Conflict extends Error {}
+export class Paused extends Error {}
 export class Superseded extends Error {}
 let workspace = ''
 let writer: Credentials | undefined
@@ -61,6 +62,7 @@ export async function api<K extends Route>(
     throw error
   }
   if (!r.ok) {
+    if (r.status === 422) throw new Paused(v.error)
     if (r.status === 409) throw new Conflict(v.error)
     if (r.status === 412) throw new Superseded(v.error)
     throw new Error(v.error)

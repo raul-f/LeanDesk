@@ -49,6 +49,7 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
       online: !!lean.child,
       generation: lean.generation,
       token: lean.token,
+      loaded: lean.loaded,
       problem: engineProblem || lean.problem,
     }
   }
@@ -67,6 +68,22 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
   let owner: Credentials | undefined
   let generation = -1n
   let checks = new AbortController()
+  let sequence = -1
+  let revision = -1n
+  let allowed = new Set<string>()
+  function reconcile(board: Output<'access'>) {
+    if (
+      !board.writer ||
+      BigInt(board.generation) !== generation ||
+      BigInt(board.revision) < revision
+    )
+      return
+    const changed = revision !== BigInt(board.revision)
+    revision = BigInt(board.revision)
+    allowed = new Set(board.tabs.filter((t) => !t.suspended).map((t) => t.id))
+    lean.reconcile(allowed, board.limit)
+    if (changed && !allowed.has(board.active)) lean.deactivate()
+  }
   const handlers: Handlers = {
     async access(input) {
       const result = await managed().access(input)
@@ -79,15 +96,24 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
       ) {
         checks.abort()
         checks = new AbortController()
+        lean.reconcile(new Set(), 0)
+        allowed.clear()
+        sequence = -1
+        revision = -1n
         owner = undefined
         generation = next
       }
       if (result.writer && next === generation)
         owner = { client: input.client, generation: result.generation }
+      reconcile(result)
       return result
     },
     read: ({ id }) => managed().read(id),
-    change: (input) => managed().change(input),
+    async change(input) {
+      const board = await managed().change(input)
+      reconcile(board)
+      return board
+    },
     async load() {
       const data = await store.load()
       if (!lean.project) trace.prepare()
@@ -128,17 +154,28 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
       return { digest: await store.save(base, text, kind) }
     },
     restart() {
+      lean.retry()
       lean.stop('Restart requested')
       lean.select(null)
       trace.reconfigure()
       detect()
       return { ok: true }
     },
-    async sync({ text, environment }, signal) {
+    async sync({ text, environment, id, sequence: order }, signal) {
+      if (desk) {
+        if (!id || order === undefined)
+          throw problem(400, 'Refresh LeanDesk to use document checking.')
+        if (order <= sequence) throw problem(412, 'Superseded')
+        sequence = order
+        if (!allowed.has(id))
+          throw problem(412, 'Worksheet closed or checking suspended.')
+      }
       signal.throwIfAborted()
       const project =
-        environment === 'mathlib' ? (lean.project ?? installation()) : null
-      if (environment === 'mathlib' && !project)
+        desk || environment === 'mathlib'
+          ? (lean.project ?? installation())
+          : null
+      if (!desk && environment === 'mathlib' && !project)
         throw problem(
           422,
           'Mathlib is unavailable. Switch to Core or run Mathlib setup and refresh.',
@@ -148,7 +185,8 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
         trace.reconfigure()
         detect()
       }
-      return { ...(await lean.sync(text, signal)), engine }
+      const checked = await lean.sync(text, signal, id)
+      return { ...checked, engine, id, sequence: order, loaded: lean.loaded }
     },
     hover: (arg, signal) => lean.hover(arg.token, cursor(arg).point, signal),
     goal: (arg, signal) => lean.goal(arg.token, cursor(arg).point, signal),

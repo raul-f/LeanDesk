@@ -1,4 +1,4 @@
-# Learning Lean · LeanDesk 0.7.0-alpha.3
+# Learning Lean · LeanDesk 0.7.0-alpha.4
 
 One private Playground with PostgreSQL persistence, Folio, Goal, Trace and optional Mathlib. Open multiple worksheets in one editing window. Other local windows can read saved copies or take over. Only open Lean code you trust.
 
@@ -20,7 +20,7 @@ Develop.cmd starts native hot reload. For temporary editing without Docker, use 
 
 ## Optional Mathlib
 
-**Core** is the default Playground. It works without downloading Mathlib. To use Mathlib, prepare it once for your usual launcher. Docker users should follow [Docker setup](DOCKER.md#optional-mathlib) instead of installing it on the host. For native Windows, use the application folder after the native build. Have Lean 4.37.0, Lake, Git, curl and tar available and allow 12–15 GiB of free space beyond the toolchain.
+The PostgreSQL Playground uses Mathlib automatically when a prepared installation is available. Otherwise it runs in Core. To use Mathlib, prepare it once for your usual launcher. Docker users should follow [Docker setup](DOCKER.md#optional-mathlib) instead of installing it on the host. For native Windows, use the application folder after the native build. Have Lean 4.37.0, Lake, Git, curl and tar available and allow 12–15 GiB of free space beyond the toolchain.
 
 ~~~powershell
 npm.cmd run mathlib
@@ -30,7 +30,7 @@ npm.cmd start -- --open
 
 The first command uses HTTPS to fetch the Mathlib 4.37.0 release and eight dependencies, verifies their source archives against pinned SHA-256 hashes and uses the official Mathlib cache. A Git remote warning from the cache utility can occur with archives. Wait for the installer to confirm success. It checks a proof using the full library before activation. The second command tests the compiled server in a temporary workspace. Skip the start command if already running.
 
-Once the editor shows **Saved**, refresh the page and choose **Mathlib** in the header. LeanDesk remembers your choice in this browser for this workspace. Selecting an environment preserves your text, undo history and saved revisions. You control which modules to load. Try the following in a disposable worksheet.
+Once the editor shows **Saved**, restart LeanDesk and refresh the page. Check the environment in the header. Temporary and file-based test sessions retain the environment selector. You control which modules to load. Try the following in a disposable worksheet.
 
 ~~~lean
 module
@@ -41,11 +41,11 @@ example (f : Nat → Nat) : f '' Set.univ = Set.range f := by
   exact Set.image_univ
 ~~~
 
-For the whole library, replace the import with `import Mathlib`. Expect a longer initial check and higher memory use. In Core, a worksheet that still imports Mathlib will normally report a missing module. Switch back to Mathlib to continue. The application never adds or removes imports for you.
+For the whole library, replace the import with `import Mathlib`. Expect a longer initial check and higher memory use. In Core, a worksheet that still imports Mathlib will normally report a missing module. Install or repair Mathlib to continue. The application never adds or removes imports for you.
 
 The native installer uses `%LOCALAPPDATA%\LeanDesk\env` on Windows and `$XDG_DATA_HOME/LeanDesk/env` (normally `~/.local/share/LeanDesk/env`) on Linux. For another location, set `$env:LEANDESK_ENV_DIR = 'D:\LeanDesk-env'` before setup and every native launch. Choose a short absolute path outside your repository and worksheet data. Lake stores absolute paths, so install again after a move.
 
-If installation fails, review the first error and retry after correcting it. Run only one installer at a time. A normal rerun reuses a prepared environment. For damaged files run `npm.cmd run mathlib -- --repair`, allow space for another installation and use **Restart Lean** after success. Refresh after saving if the picker still offers setup or repair. The previous installation stays on disk. Keep your worksheet backups separate.
+If installation fails, review the first error and retry after correcting it. Run only one installer at a time. A normal rerun reuses a prepared environment. For damaged files run `npm.cmd run mathlib -- --repair`, allow space for another installation and restart LeanDesk after success. The previous installation stays on disk. Keep your worksheet backups separate.
 
 ## Working with worksheets
 
@@ -64,11 +64,19 @@ Edited worksheets stay in **Trash** for seven days, even if you erased all the t
 
 A second browser tab opens read-only while an editor is active. It can inspect saved worksheets and download them. Refresh to see changes. **Take over** transfers editing and live Lean checking to that tab. Save first when possible. The previous editor becomes read-only when it detects the transfer. Its pending writes are rejected and unacknowledged drafts stay in that browser profile. Check History on the original device before discarding any drafts. If the previous editor vanished, its lease expires after 30 seconds without renewal. Refresh or explicitly take over.
 
-Switching worksheets keeps cursor, scroll and undo state in memory. Reloading resumes saved tabs, order, pins and selection. Only the active worksheet is checked in this increment.
+Switching worksheets keeps cursor, scroll and undo state in memory. Reloading resumes saved tabs, order, pins and selection.
+
+## Lean checking
+
+LeanDesk keeps up to three worksheets loaded automatically. Returning to a recently used worksheet can avoid a full recheck. Opening another worksheet unloads the least recently used one when needed. This preserves the text, cursor and undo history. To change the limit, open **••• → Lean memory** and choose 1–8 or Automatic. A lower limit can help with large imports.
+
+Use **••• → Suspend checking** to release a worksheet from Lean while you continue to edit and save it. Suspension survives reload and restart. Use **Resume checking** to check the latest text. A suspended worksheet has no live Lean feedback.
+
+After a native build, run `node tests/checking-benchmark.mjs` for a ten-worksheet Core test. Add `--limit=1` to compare or `--mathlib` to include full imports with a prepared installation. Docker users can run `docker compose run --rm --no-deps leandesk node tests/checking-benchmark.mjs`. This uses disposable buffers. Timings exclude the browser. Sampled process memory can count shared pages more than once.
 
 ## Saving and recovery
 
-- Each edit updates a browser recovery draft immediately, starts checking after 175 ms and schedules a database save after 1.5 seconds. Ctrl+S requests an immediate save. Saved means that the latest text has been acknowledged. Checking and saving run independently.
+- Each edit updates a browser recovery draft immediately, starts checking after 175 ms when enabled and schedules a database save after 1.5 seconds. Ctrl+S requests an immediate save. Saved means that the latest text has been acknowledged. Checking and saving run independently.
 - History in the managed Playground keeps previous versions in this tab. Automatic copies are sampled at ten-second intervals. Explicit saves and restores keep changed versions. History is bounded to 30 copies and 1.5 million UTF-16 units, subject to browser limits. It survives normal refresh. Browser session restoration can retain it after closing. Choose All saves to see retained copies individually.
 - Unacknowledged drafts remain in this browser profile at the same address and port. Review the recovery dialog after a failure. Private browsing, clearing site data and limited storage may prevent recovery. Drafts contain plain text.
 - During an outage keep the tab open. Saves retry when the connection returns. In a revision conflict saving pauses. Download your text before reloading the saved copy. A new session in temporary mode has its own recovery identity and never writes to PostgreSQL.
@@ -129,3 +137,9 @@ Stop the previous server before starting another. Use `npm run dev -- --port 876
 Once per release on Windows, try a temporary data folder with spaces, --open, Ctrl+S, Goal, Trace, History restore, Restart Lean and Ctrl+C. Reopen the same folder and verify persistence. The included GitHub Actions workflow targets Windows and Linux when this folder is the repository root. It has not been run on a hosted Windows runner here.
 
 See [Architecture](ARCHITECTURE.md) for the boundaries and test strategy. Third-party notices are in THIRD-PARTY.txt, client/src/styles/fonts.css and the installed runtime packages.
+
+## Repository hygiene
+
+The Learning Lean root owns the ignore rules. Generated files and dependencies under app/LeanDesk stay local. Rules for Obsidian and app/LeanDesk-data remain in place.
+
+Run `node scripts/git-audit.mjs` from app/LeanDesk after committing. It lists visible untracked entries, ignored entries, tracked paths matching current rules and matching paths in available local history. It reads names only and shows up to 30 examples per group. A historical match can be a deleted file. Review the path before taking action. For an already tracked file that should remain local, run `git rm --cached -- "path"` from the repository root and commit that removal. Use `-r --cached` for a directory. This keeps the working copy and leaves earlier commits intact.

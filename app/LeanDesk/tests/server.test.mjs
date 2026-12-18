@@ -406,7 +406,7 @@ test('project imports work without direct Lean discovery of Lake', async (t) => 
     process.env.LAKE = join(project, 'bin', 'lake')
     delete process.env.LEAN_PATH
     const text = 'import DeskProbe\nexample : deskAnswer = 42 := by rfl\n'
-    token = (await lean.sync(text, signal)).token
+    token = (await lean.sync(text, signal, crypto.randomUUID())).token
   } finally {
     if (LAKE === undefined) delete process.env.LAKE
     else process.env.LAKE = LAKE
@@ -449,4 +449,98 @@ test('document routes await asynchronous reads without filesystem paths', async 
   assert.deepEqual(await request('revision', { name: row.name }), {
     text: 'old content',
   })
+})
+
+test('distinct LSP buffers, warm navigation, scoped replies and worker eviction', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'LeanDesk documents '))
+  const { lean, shutdown } = makeDesk(dir)
+  t.after(async () => {
+    await shutdown()
+    await rm(dir, { recursive: true, force: true, maxRetries: 10 })
+  })
+  const [a, b, c, d] = Array.from({ length: 4 }, () => crypto.randomUUID())
+  const sent = []
+  const send = lean.send.bind(lean)
+  lean.send = (packet) => {
+    if (packet.method?.startsWith('textDocument/did')) sent.push(packet)
+    send(packet)
+  }
+  const source = 'example (n : Nat) : n = n := by\n  rfl\n#eval 12345'
+  const sync = async (id, text = source) =>
+    (await lean.sync(text, undefined, id)).token
+  const messages = async (token) =>
+    (await lean.diagnostics(token)).messages.map((m) => m.message.trim())
+  const first = await sync(a),
+    uri = lean.uri,
+    process = lean.child
+  assert.deepEqual(await messages(first), ['12345'])
+  const second = await sync(b)
+  assert.notEqual(lean.uri, uri)
+  assert.notEqual(first, second)
+  await assert.rejects(
+    lean.goal(first, { line: 0, character: 31 }),
+    /Superseded/,
+  )
+  assert.deepEqual(await messages(second), ['12345'])
+  const bad = await sync(c, '#check missingOnC')
+  assert.match((await messages(bad)).join(), /missingOnC/)
+  const back = await sync(a)
+  assert.notEqual(back, first)
+  assert.equal(lean.uri, uri)
+  assert.deepEqual(await messages(back), ['12345'])
+  assert.equal(sent.length, 3)
+  await sync(d, '#eval 9')
+  assert.deepEqual(lean.loaded, [c, a, d])
+  const close = sent.find((x) => x.method === 'textDocument/didClose')
+  assert.equal(close.params.textDocument.uri, sent[1].params.textDocument.uri)
+  assert.equal(lean.child, process)
+  const again = await sync(b, '#eval 21')
+  assert.notEqual(lean.uri, close.params.textDocument.uri)
+  assert.deepEqual(await messages(again), ['21'])
+  const oldVersion = sent.findLast((p) => p.method === 'textDocument/didOpen')
+    .params.textDocument.version
+  assert.ok(Number.isInteger(oldVersion))
+  const changed = await sync(b, '#eval 42')
+  assert.deepEqual(await messages(changed), ['42'])
+  for (const [target, version] of [
+    [lean.uri, undefined],
+    [lean.uri, oldVersion],
+    [uri, undefined],
+    [close.params.textDocument.uri, undefined],
+  ]) {
+    lean.receive({
+      method: 'textDocument/publishDiagnostics',
+      params: { uri: target, version, diagnostics: [{ message: 'late' }] },
+    })
+    assert.equal(lean.messages[0].message.trim(), '42')
+  }
+  lean.stop()
+  assert.deepEqual(lean.loaded, [])
+  const fresh = await sync(b, '#eval 44')
+  await assert.rejects(lean.diagnostics(changed), /Superseded/)
+  assert.deepEqual(await messages(fresh), ['44'])
+})
+
+test('repeated exits pause the affected worksheet until manual restart', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'LeanDesk crash '))
+  const { lean, shutdown } = makeDesk(dir)
+  t.after(async () => {
+    await shutdown()
+    await rm(dir, { recursive: true, force: true, maxRetries: 10 })
+  })
+  const id = crypto.randomUUID()
+  for (let i = 0; i < 3; i++) {
+    await lean.sync('#eval 1', undefined, id)
+    const exited = once(lean.child, 'exit')
+    lean.processes.stop(lean.child, true)
+    await exited
+  }
+  await assert.rejects(lean.sync('#eval 1', undefined, id), { status: 422 })
+  const other = await lean.sync('#eval 2', undefined, crypto.randomUUID())
+  assert.equal(
+    (await lean.diagnostics(other.token)).messages[0].message.trim(),
+    '2',
+  )
+  lean.retry()
+  await lean.sync('#eval 1', undefined, id)
 })

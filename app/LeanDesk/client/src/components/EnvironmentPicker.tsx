@@ -19,26 +19,39 @@ export function EnvironmentPicker({ view, disabled, onSelect }: Props) {
         : 'npm run mathlib') + (repair ? ' -- --repair' : '')
   return (
     <>
-      <select
-        aria-label="Lean environment"
-        className="environment"
-        disabled={disabled}
-        value={view.environment}
-        onChange={(e) => {
-          if (e.target.value === 'core') onSelect('core')
-          else if (view.mathlib === 'ready') onSelect('mathlib')
-          else setup.current?.showModal()
-        }}
-      >
-        <option value="core">Core</option>
-        <option value="mathlib">
-          {view.mathlib === 'ready'
-            ? 'Mathlib'
-            : repair
-              ? 'Repair Mathlib…'
-              : 'Set up Mathlib…'}
-        </option>
-      </select>
+      {view.storage === 'postgres' ? (
+        view.mathlib === 'ready' ? (
+          <span className="ok">Mathlib</span>
+        ) : (
+          <button
+            className="ui tool"
+            onClick={() => setup.current?.showModal()}
+          >
+            Core · {repair ? 'Repair Mathlib' : 'Set up Mathlib'}
+          </button>
+        )
+      ) : (
+        <select
+          aria-label="Lean environment"
+          className="environment"
+          disabled={disabled}
+          value={view.environment}
+          onChange={(e) => {
+            if (e.target.value === 'core') onSelect('core')
+            else if (view.mathlib === 'ready') onSelect('mathlib')
+            else setup.current?.showModal()
+          }}
+        >
+          <option value="core">Core</option>
+          <option value="mathlib">
+            {view.mathlib === 'ready'
+              ? 'Mathlib'
+              : repair
+                ? 'Repair Mathlib…'
+                : 'Set up Mathlib…'}
+          </option>
+        </select>
+      )}
       <dialog className="mathSetup" ref={setup} aria-labelledby="setup-title">
         <h2 id="setup-title">{repair ? 'Repair Mathlib' : 'Set up Mathlib'}</h2>
         <p>
@@ -55,7 +68,11 @@ export function EnvironmentPicker({ view, disabled, onSelect }: Props) {
         </pre>
         <p>
           When setup succeeds, wait until the editor shows “Saved”, refresh this
-          page and select Mathlib. Your worksheet and history stay in place.
+          page
+          {view.storage === 'postgres'
+            ? ' to use Mathlib automatically'
+            : ' and select Mathlib'}
+          . Your worksheet and history stay in place.
         </p>
         <button
           type="button"

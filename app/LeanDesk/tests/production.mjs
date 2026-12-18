@@ -86,9 +86,34 @@ export async function verifyProduction(t, port, start) {
     revision: copy.revision,
     action: { type: 'pin', id: opening.id, pinned: true },
   })
-  await post('change', {
+  const first = await post('sync', { id: opening.id, text: saved.text })
+  const second = await post('sync', { id: copy.active, text: saved.text })
+  assert.equal(second.generation, first.generation)
+  assert.notEqual(first.token, second.token)
+  await post(
+    'sync',
+    { id: opening.id, sequence: first.sequence, text: '-- stale' },
+    412,
+  )
+  assert.equal((await post('status')).token, second.token)
+  assert.deepEqual(second.loaded, [opening.id, copy.active])
+  await post('diagnostics', { token: first.token }, 412)
+  const limited = await post('change', {
     auth,
     revision: pinned.revision,
+    action: { type: 'limit', limit: 1 },
+  })
+  assert.deepEqual((await post('status')).loaded, [copy.active])
+  const paused = await post('change', {
+    auth,
+    revision: limited.revision,
+    action: { type: 'suspend', id: copy.active, suspended: true },
+  })
+  assert.deepEqual((await post('status')).loaded, [])
+  await post('sync', { id: copy.active, text: saved.text }, 412)
+  await post('change', {
+    auth,
+    revision: paused.revision,
     action: { type: 'select', id: opening.id },
   })
   const takeover = await post('access', {
@@ -109,6 +134,8 @@ export async function verifyProduction(t, port, start) {
   assert.equal(state.active, opening.id)
   assert.equal(state.tabs[0].pinned, true)
   assert.equal(state.tabs[1].id, copy.active)
+  assert.equal(state.tabs[1].suspended, true)
+  assert.equal(state.limit, 1)
   assert.equal((await reopened('read', { id: copy.active })).text, saved.text)
   assert.equal(after.workspace, opening.workspace)
   assert.equal(after.text, saved.text)

@@ -46,6 +46,7 @@ export async function connect(
   let workspace,
     auth,
     document,
+    sequence = 0,
     renewed = Date.now()
   async function post(route, body = {}, status = 200) {
     if (auth && route !== 'access' && Date.now() - renewed > 10000) {
@@ -64,6 +65,9 @@ export async function connect(
       body: JSON.stringify({
         workspace,
         writer: auth,
+        ...(route === 'sync' && auth
+          ? { id: document, sequence: ++sequence }
+          : {}),
         ...(route === 'save' && auth ? { auth, id: document } : {}),
         ...body,
       }),

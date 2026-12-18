@@ -31,6 +31,7 @@ export function Playground({
 }) {
   const { box, session, v, history, setHistory, fatal } = worksheet
   const tab = v.board?.tabs.find((t) => t.id === v.board?.active)
+  const suspended = !!tab?.suspended
   const reader = v.board && !v.board.writer
   const name = tab?.title ?? 'Workspace.lean'
   const temporary = v.storage === 'temporary'
@@ -84,16 +85,23 @@ export function Playground({
   }
   const position = (p: typeof v.point) =>
     'Ln ' + (p.line + 1) + ', Col ' + (p.character + 1)
-  const ready = !!v.step && !v.problem
+  const ready = !suspended && !!v.step && !v.problem
   const [warming, setWarming] = useState(false)
   useEffect(() => {
-    if (ready || fatal || v.problem || v.environment === 'core') {
+    if (
+      ready ||
+      suspended ||
+      reader ||
+      fatal ||
+      v.problem ||
+      v.environment === 'core'
+    ) {
       setWarming(false)
       return
     }
     const timer = window.setTimeout(() => setWarming(true), 700)
     return () => window.clearTimeout(timer)
-  }, [ready, fatal, v.problem, v.environment])
+  }, [ready, suspended, reader, fatal, v.problem, v.environment])
   const moving =
     !!v.step &&
     (v.step.line !== v.point.line || v.step.character !== v.point.character)
@@ -121,17 +129,19 @@ export function Playground({
               {v.engine} ·{' '}
               {reader
                 ? 'Read-only'
-                : fatal
-                  ? 'Unavailable'
-                  : v.problem
-                    ? 'Check paused'
-                    : ready
-                      ? 'Connected'
-                      : 'Checking…'}
+                : suspended
+                  ? 'Suspended'
+                  : fatal
+                    ? 'Unavailable'
+                    : v.problem
+                      ? 'Check paused'
+                      : ready
+                        ? 'Connected'
+                        : 'Checking…'}
             </span>
             <button
               className="ui tool"
-              disabled={!session.current || reader}
+              disabled={!session.current || reader || suspended}
               onClick={() => session.current?.restart()}
             >
               <I n="restart" />
@@ -266,11 +276,13 @@ export function Playground({
                   <p className="muted">
                     {reader
                       ? 'Take over editing to check this worksheet.'
-                      : fatal || v.problem
-                        ? 'No current proof state.'
-                        : warming
-                          ? 'Loading the Mathlib environment… You can keep editing.'
-                          : 'Checking the current position…'}
+                      : suspended
+                        ? 'Checking is suspended for this worksheet. Editing and saving remain available. Resume checking from Worksheet actions.'
+                        : fatal || v.problem
+                          ? 'No current proof state.'
+                          : warming
+                            ? 'Loading the Mathlib environment… You can keep editing.'
+                            : 'Checking the current position…'}
                   </p>
                 ) : (
                   <Goal goals={v.step!.goals} plain={plain} />
@@ -278,7 +290,9 @@ export function Playground({
               </div>
               <div className="messages">
                 <strong>Messages</strong>
-                {v.checking ? (
+                {reader ? (
+                  <small>Read-only</small>
+                ) : v.checking ? (
                   <small role="status">{v.checking}</small>
                 ) : (
                   <small role="status">
@@ -292,7 +306,9 @@ export function Playground({
                     (m) => m.severity === 1 && /Mathlib/.test(m.message),
                   ) && (
                     <p className="environmentNote">
-                      Select Mathlib in the header to use Mathlib imports.
+                      {postgres
+                        ? 'Use Set up Mathlib or Repair Mathlib in the header, then refresh.'
+                        : 'Select Mathlib in the header to use Mathlib imports.'}
                     </p>
                   )}
                 {errors > 0 &&
@@ -341,6 +357,10 @@ export function Playground({
                     {pending && <span className="updating">Updating… · </span>}
                     {position(shown)}
                   </>
+                ) : suspended ? (
+                  'Suspended'
+                ) : reader ? (
+                  'Read-only'
                 ) : (
                   'Awaiting Lean'
                 )}

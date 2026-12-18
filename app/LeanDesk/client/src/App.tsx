@@ -97,12 +97,13 @@ export function App() {
               step to inspect it. Plain text shows Lean’s original goal strings.
             </p>
             <p>
-              Choose Core for the lightweight Playground. Mathlib uses your
-              worksheet’s imports. Add{' '}
+              {v.storage === 'postgres'
+                ? 'LeanDesk uses Mathlib when installed and Core otherwise. Use Worksheet actions to pause checking or change the number of worksheets kept in memory.'
+                : 'Choose Core for the lightweight Playground.'}{' '}
+              Mathlib uses your worksheet’s imports. Add{' '}
               <code>import Mathlib.Data.Set.Image</code> at the top for set
               images or <code>import Mathlib</code> for the full library.
-              Switching environments preserves the current editor and never
-              inserts code.
+              LeanDesk keeps your imports unchanged.
             </p>
             <p>
               {v.storage === 'temporary'

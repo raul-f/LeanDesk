@@ -105,6 +105,68 @@ test('managed browser sessions', async (t) => {
   }
   const selected = async (page, name) =>
     expect(button(page, name)).toHaveAttribute('aria-pressed', 'true')
+  await t.test(
+    'suspension survives editing, switching and refresh while the loaded limit protects undo',
+    async (t) => {
+      const { config } = await cluster(t)
+      const { page, edit, port } = await launch(t, config)
+      await selected(page, 'Worksheet 1')
+      const { post, opening } = await connect(port)
+      const loaded = async () => (await post('status')).loaded
+      const checked = async (value) =>
+        expect(page.locator('.messages')).toContainText(value, {
+          timeout: 15000,
+        })
+      await expect(
+        page.getByRole('combobox', { name: 'Lean environment' }),
+      ).toHaveCount(0)
+      await edit('#eval 17')
+      await checked('17')
+      await menu(page, 'Suspend checking')
+      await expect(
+        page.getByText('Checking suspended', { exact: true }),
+      ).toBeVisible()
+      await expect(button(page, 'Restart Lean')).toBeDisabled()
+      await edit('#eval 29')
+      await expect.poll(async () => (await post('load')).text).toBe('#eval 29')
+      assert.deepEqual(await loaded(), [])
+      await page.reload()
+      await expect(
+        page.getByText('Checking suspended', { exact: true }),
+      ).toBeVisible()
+      await button(page, 'New worksheet').click()
+      await selected(page, 'Worksheet 2')
+      await edit('#eval 31')
+      await checked('31')
+      const id = (await post('load')).id
+      await button(page, 'Worksheet 1').click()
+      await expect(
+        page.getByText('Checking suspended', { exact: true }),
+      ).toBeVisible()
+      await expect(page.locator('.messages')).not.toContainText('31')
+      await menu(page, 'Resume checking')
+      await checked('29')
+      assert.deepEqual(await loaded(), [id, opening.id])
+      await button(page, 'Worksheet actions').click()
+      await page.getByText('Lean memory', { exact: true }).click()
+      await page.getByLabel('Loaded worksheet limit').selectOption('1')
+      await expect.poll(loaded).toEqual([opening.id])
+      await button(page, 'Worksheet 2').click()
+      await checked('31')
+      assert.deepEqual(await loaded(), [id])
+      await editor(page).focus()
+      await page.keyboard.press('Control+z')
+      await expect(page.locator('#code .view-lines')).not.toContainText('31')
+      await page.keyboard.press('Control+y')
+      await checked('31')
+      await button(page, 'Restart Lean').click()
+      await checked('31')
+      await page.reload()
+      await button(page, 'Worksheet actions').click()
+      await page.getByText('Lean memory', { exact: true }).click()
+      await expect(page.getByLabel('Loaded worksheet limit')).toHaveValue('1')
+    },
+  )
   await t.test('reopen shortcuts after and during a close', async (t) => {
     const { config } = await cluster(t)
     const { page, port, edit } = await launch(t, config)

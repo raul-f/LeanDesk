@@ -31,5 +31,6 @@
 !scripts/mathlib.mjs
 !scripts/mathlib-lock.json
 !tests/mathlib.test.mjs
+!tests/checking-benchmark.mjs
 !tests/examples/harness.mjs
 !server/migrations/*.sql

@@ -102,3 +102,29 @@ dialog.modal {
   font: inherit;
   padding: 10px;
 }
+.advanced {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--soft);
+  font-size: 0.9rem;
+}
+.advanced summary {
+  cursor: pointer;
+}
+.advanced label {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+}
+.advanced select {
+  background: var(--paper);
+  color: var(--ink);
+  padding: 7px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font: inherit;
+}
+.advanced p {
+  margin-bottom: 0;
+  font-size: 0.84rem;
+}

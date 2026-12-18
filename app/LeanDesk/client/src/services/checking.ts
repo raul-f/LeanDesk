@@ -1,5 +1,5 @@
 import type { Environment, Msg, Output, Point } from '@leandesk/shared'
-import { api, Conflict, explain, Superseded } from './api'
+import { api, Conflict, explain, Superseded, Paused } from './api'
 import { preference, setPreference } from './preferences'
 
 export type Step = Point & { token: string; goals: string[] | null }
@@ -11,6 +11,7 @@ export type CheckState = {
   checking: string
   problem: string
   engine: string
+  loaded?: string[]
 }
 
 export function startChecking(
@@ -19,6 +20,8 @@ export function startChecking(
     text: () => string
     point: () => Point
     mark: (messages: Msg[]) => void
+    id: () => string
+    suspended: () => boolean
   },
   emit: (patch: Partial<CheckState>) => void,
   state: () => CheckState,
@@ -26,9 +29,12 @@ export function startChecking(
 ) {
   const pref = 'environment.' + first.workspace
   let environment: Environment =
-    first.mathlib === 'ready' && preference(pref, 'core') === 'mathlib'
+    first.mathlib === 'ready' &&
+    (first.storage === 'postgres' || preference(pref, 'core') === 'mathlib')
       ? 'mathlib'
       : 'core'
+  let sequence = 0
+  let blocked = false
   let disposed = false,
     syncTimer = 0,
     goalTimer = 0
@@ -99,6 +105,8 @@ export function startChecking(
   }
   function sync(delay = 0) {
     if (disposed) return
+    disconnected = false
+    blocked = false
     documentRequest.abort()
     cursorRequest.abort()
     clearTimeout(syncTimer)
@@ -107,32 +115,44 @@ export function startChecking(
     const { signal } = documentRequest
     token = ''
     editor.mark([])
+    const id = editor.id()
+    const suspended = editor.suspended()
     emit({
       step: undefined,
       point: editor.point(),
       messages: [],
-      checking: 'Checking file…',
+      checking: suspended ? 'Checking suspended' : 'Checking file…',
       problem: '',
     })
+    if (suspended) return
+    const order = ++sequence
     syncTimer = window.setTimeout(async () => {
       try {
         const r = await api(
           'sync',
-          { text: editor.text(), environment },
+          {
+            text: editor.text(),
+            environment,
+            ...(id ? { id, sequence: order } : {}),
+          },
           signal,
         )
         if (signal.aborted) return
+        if (id && (r.id !== id || r.sequence !== order || editor.id() !== id))
+          throw new Superseded()
         token = r.token
         generation = r.generation
         disconnected = false
-        emit({ engine: r.engine })
+        emit({ engine: r.engine, loaded: r.loaded })
         void diagnostics(token, signal)
         requestGoal(0)
       } catch (e) {
         if (!signal.aborted) {
           failed(e)
           emit({ checking: 'Check incomplete.' })
-          disconnected = !(e instanceof Conflict || e instanceof Superseded)
+          blocked = e instanceof Paused
+          disconnected =
+            !blocked && !(e instanceof Conflict || e instanceof Superseded)
         }
       }
     }, delay)
@@ -143,12 +163,19 @@ export function startChecking(
     sync,
     current: () => ({ token, signal: documentRequest.signal }),
     cursor() {
+      if (blocked || editor.suspended()) {
+        emit({ point: editor.point() })
+        return
+      }
       const view = state()
       if (!token && (view.problem || view.checking === 'Check incomplete.'))
         sync()
       else requestGoal()
     },
     observe(s: Output<'status'>) {
+      if (s.loaded && s.loaded.join() !== state().loaded?.join())
+        emit({ loaded: s.loaded })
+      if (disposed || blocked || editor.suspended()) return
       const view = state()
       if (
         disconnected ||
@@ -161,6 +188,7 @@ export function startChecking(
       } else if (s.engine !== view.engine) emit({ engine: s.engine })
     },
     offline(e: unknown) {
+      if (blocked || editor.suspended()) return
       disconnected = true
       emit({
         problem: explain(e),
@@ -182,6 +210,9 @@ export function startChecking(
       return true
     },
     async restart() {
+      if (disposed || editor.suspended()) return
+      blocked = false
+      editor.mark([])
       documentRequest.abort()
       cursorRequest.abort()
       clearTimeout(goalTimer)
@@ -189,7 +220,13 @@ export function startChecking(
       token = ''
       documentRequest = new AbortController()
       const { signal } = documentRequest
-      emit({ step: undefined, problem: '', checking: 'Restarting…' })
+      emit({
+        step: undefined,
+        messages: [],
+        loaded: [],
+        problem: '',
+        checking: 'Restarting…',
+      })
       try {
         await api('restart')
         if (!signal.aborted) sync()

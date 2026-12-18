@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Draft } from '../../services/drafts'
-import type { Action } from '@leandesk/shared'
+import { automaticLimit, maxLimit, type Action } from '@leandesk/shared'
 import { Confirm } from '../../components/Confirm'
 import { I } from '../../components/art'
 import type { useWorksheet } from './useWorksheet'
@@ -18,6 +18,7 @@ export function Tabs({
   const { tabs, active: id, writer, trash } = v.board!
   const index = tabs.findIndex((t) => t.id === id)
   const tab = tabs[index]
+  const { limit } = v.board!
   const [panel, set] = useState<Panel>()
   const [drafts, found] = useState<(Draft & { title: string })[]>([])
   const [title, rename] = useState('')
@@ -124,7 +125,15 @@ export function Tabs({
               disabled={v.pending}
               aria-pressed={t.id === id}
               aria-label={t.title}
-              title={t.title + (t.pinned ? ' · Pinned' : '')}
+              title={
+                t.title +
+                (t.pinned ? ' · Pinned' : '') +
+                (t.suspended
+                  ? ' · Checking suspended'
+                  : v.loaded?.includes(t.id)
+                    ? ' · Loaded in Lean'
+                    : '')
+              }
               onClick={() => {
                 if (t.id !== id) send({ type: 'select', id: t.id })
               }}
@@ -142,6 +151,7 @@ export function Tabs({
                   <path d="M9 3h6v8l3 3v2H6v-2l3-3ZM12 16v6M7 3h10" />
                 </svg>
               )}
+              {t.suspended && <span aria-label="Checking suspended">Ⅱ</span>}
               <span>{t.title}</span>
               {v.unsaved?.includes(t.id) && (
                 <b className="alarm" aria-label="Unsaved">
@@ -257,6 +267,38 @@ export function Tabs({
                 >
                   Move right
                 </button>
+                <button
+                  className="ui tool"
+                  onClick={() =>
+                    send({ type: 'suspend', id, suspended: !tab.suspended })
+                  }
+                >
+                  {tab.suspended ? 'Resume checking' : 'Suspend checking'}
+                </button>
+                <details className={styles.advanced}>
+                  <summary>Lean memory</summary>
+                  <label>
+                    Loaded worksheet limit
+                    <select
+                      value={limit}
+                      onChange={(e) =>
+                        send({ type: 'limit', limit: Number(e.target.value) })
+                      }
+                    >
+                      <option value={0}>Automatic ({automaticLimit})</option>
+                      {Array.from({ length: maxLimit }, (_, i) => (
+                        <option key={i + 1} value={i + 1}>
+                          {i + 1}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p>
+                    {v.loaded?.length ?? 0} loaded. Lean keeps recently used
+                    worksheets ready. Lower the limit to save memory. Your text
+                    and undo history stay in the editor.
+                  </p>
+                </details>
                 <button
                   className="ui tool"
                   disabled={!trash.length}
