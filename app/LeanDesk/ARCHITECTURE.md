@@ -1,4 +1,4 @@
-# LeanDesk 0.7.0-alpha.1 · Architecture
+# LeanDesk 0.7.0-alpha.2 · Architecture
 
 The app serves one trusted local worksheet. Run npm from the LeanDesk application directory. npm workspaces link three packages under one lockfile.
 
@@ -7,42 +7,48 @@ The app serves one trusted local worksheet. Run npm from the LeanDesk applicatio
 | client | Vite, React and Monaco. App owns appearance, header and help. The Playground component composes the editor, Goal, Trace and History. Its useWorksheet hook owns opening and teardown. Shared Folio colors live in styles/tokens.css, and History and Trace use CSS Modules. |
 | client/src/services | session.ts binds Monaco and one status poll to document.ts (text, save queue, revision), checking.ts (Lean requests and cancellation), drafts.ts (emergency copies) and preferences.ts (local preferences). api.ts validates replies. |
 | shared/src/protocol.ts | Zod request and response schemas and the TypeScript types derived from them. |
-| server/src | The Node HTTP listener checks the host, origin and content type. api/routes.ts validates requests and dispatches all eleven endpoints. Routes accept the WorksheetStore interface for synchronous or asynchronous reads. Only startup wires the filesystem implementation to Lean paths. |
+| server/src | The Node HTTP listener checks the host, origin and content type. api/routes.ts validates requests and dispatches all eleven endpoints. Routes accept the WorksheetStore interface for synchronous or asynchronous reads. Startup selects the PostgreSQL, temporary or explicit file adapter. |
 | lean | TraceIndex.lean identifies source ranges. The language server supplies actual proof states. |
 | tests | Vitest for session timing, request errors, schema and display rules, Node tests for Lean and storage, Playwright for the complete application. |
 
 ## Editing and checking
 
-1. The server loads the current file and returns the workspace identity and disk digest. The client can offer earlier drafts for that workspace.
-2. Monaco reports its current text to the document service. Edits update local recovery storage immediately and start independent timers for Lean sync (175 ms) and disk autosave (1.5 seconds). Each write supplies the last acknowledged disk digest, new text and save kind.
+1. The server loads the current document and returns its stable identity and revision in the existing digest field. The client can offer earlier drafts for that workspace.
+2. Monaco reports its current text to the document service. Edits update local recovery storage immediately and start independent timers for Lean sync (175 ms) and autosave (1.5 seconds). Each write supplies the last acknowledged revision, new text and save kind.
 3. A sync reply carries a token for that in-memory version. Goal, Trace, hover and file diagnostic queries use the token. Monaco requests Lean’s textDocument/hover on demand. A cancelled hover or empty response leaves the Infoview unchanged. Cursor motion cancels obsolete goal queries. New document versions invalidate old results.
-4. A superseded query returns HTTP 412. A conflicting disk state returns 409 and pauses saving. The file store rechecks the digest before replacing a file and samples the previous text under the save lock. Autosave archives it only if no revision has been written in the last ten seconds. Manual saves and restores always archive text they replace.
+4. A superseded query returns HTTP 412. A conflicting revision returns 409 and pauses saving. The document service records the previous text in tab history only after a successful save.
 5. Core starts the Trace parser in the background. Mathlib starts it on demand. Its cache stores positions for one document. Only the current server session supplies goals. The editor can display a goal while Trace or whole-file checks are pending.
 
 ## Optional Lake project
 
-The storage module owns the same physical worksheet in both modes. Core runs `lean --server` in the data directory. Mathlib runs `lake serve` in the selected installation. Lake passes its executable path and the dependency search paths to Lean and its workers. This avoids relying on discovery of an extensionless Lake executable on Windows. In Mathlib mode the server passes a virtual `Practice/Workspace.lean` URI in a generated Lake project and supplies the buffer via LSP. Lean performs Lake file setup with dependency builds disabled on open. No worksheet copy or custom Lake configuration is written into the dependency tree by the editor.
+Managed mode uses a temporary Lean directory and virtual worksheet URI. The text travels via LSP. Core runs `lean --server` in that directory. Mathlib runs `lake serve` in the selected installation. Lake passes its executable path and the dependency search paths to Lean and its workers. This avoids relying on discovery of an extensionless Lake executable on Windows. In Mathlib mode the server passes a virtual `Practice/Workspace.lean` URI in a generated Lake project and supplies the buffer via LSP. Lean performs Lake file setup with dependency builds disabled on open. No worksheet copy or custom Lake configuration is written into the dependency tree by the editor.
 
 The standalone installer checks the pinned source archives, uses local path overrides for the upstream manifest and verifies a full import and proof. It publishes a platform-specific pointer only after success. Startup checks the marker and representative files. This is a quick availability probe. Missing individual modules can still surface during a check. The API accepts an environment name only. Clients cannot provide project paths or initiate installation.
 
 Switching environments invalidates outstanding checks, resets the parser and keeps the editor and save queue alive. The Trace range cache includes the project path, so new installs and repairs invalidate it. In Mathlib mode, the helper runs via Lake and reads Lean's module header. It loads the imported syntax extensions once per header and requests a fresh process when the header changes. Parsing cannot reproduce every command that changes notation during elaboration.
 
-## Write ownership
+## Managed write ownership
+
+The pg pool connects as leandesk_app. A transaction advisory lock serializes initialization. Numbered SQL files carry checksums normalized to LF. Initialization rolls back on failure and rejects unknown schema versions. A single blank worksheet is seeded once. The API identity combines workspace and document UUIDs. The digest field carries the PostgreSQL bigint revision as a decimal string.
+
+Each changed save uses one conditional write statement matching the expected revision and active document. This also marks the worksheet as edited. A retry of the same text one revision ahead may acknowledge an earlier commit whose reply was lost. Other stale edits pause. The status poll checks only the revision. A storage outage can leave live Lean checking available. Session history stays client-side. Multi-tab leases and switching remain Alpha 3 work.
+
+## Explicit file fixtures
 
 Each save uses exclusive directory creation for `.saving` so an existing file cannot be replaced. A uniquely named marker records the writer PID and local process scope. An empty directory can be reclaimed even while the first writer is preparing its marker. Each writer checks that its own marker is the only entry before accessing the worksheet and keeps it in place throughout the save. Releasing a lock removes only the writer’s own marker and then the empty directory. Competing recovery attempts cannot unlink a newer marker by its old name. The server rechecks the disk digest under the lock, including after recovery.
 
-Automatic recovery requires matching platform, host and container mode. Linux also checks the boot ID and PID namespace. Only a missing process (ESRCH) permits removing a recognized owner marker. An active or reused PID, unavailable metadata, an older PID-only file or a different scope requires waiting or offline recovery. An incomplete marker also requires offline recovery. See the README for recovery. Use a local filesystem and one server per workspace.
+Automatic recovery requires matching platform, host and container mode. Linux also checks the boot ID and PID namespace. Only a missing process (ESRCH) permits removing a recognized owner marker. An active or reused PID, unavailable metadata, an older PID-only file or a different scope requires waiting or offline recovery. An incomplete marker also requires offline recovery. For disposable file fixtures stop all writers and use a fresh directory if a lock cannot be recovered. Use a local filesystem and one server per workspace.
 
 ## Running and packaging
 
 The production build generates client/dist, built by Vite, and server/dist/index.mjs, bundled by esbuild. The runtime needs Node and Lean. A source checkout needs npm ci and npm run build before npm start. Build products, private worksheets, browser reports and dependencies stay outside the source history.
 
-Native development and production listen on loopback and use the same HTTP API, port and worksheet convention. The container listens on its bridge interface with Compose publishing the port only on host IPv4 loopback. It uses the same port inside and outside for Host and Origin validation. The image contains a pinned Lean toolchain, the compiled bundles and the runtime support files. It runs unprivileged with the host data directory mounted at /data. See [DOCKER.md](DOCKER.md). Development attaches Vite middleware and its WebSocket to the local listener. Production serves only the built assets and uses a restrictive content security policy. The application has no guest isolation or remote-access layer. Lean can execute commands as the current user.
+Native development and production listen on loopback and use the same HTTP API, port and worksheet convention. The container listens on its bridge interface with Compose publishing the port only on host IPv4 loopback. It uses the same port inside and outside for Host and Origin validation. The image contains a pinned Lean toolchain, the compiled bundles and the runtime support files. It runs unprivileged with read-only access to the database key and a separate Mathlib volume. See [DOCKER.md](DOCKER.md). Development attaches Vite middleware and its WebSocket to the local listener. Production serves only the built assets and uses a restrictive content security policy. The application has no guest isolation or remote-access layer. Lean can execute commands as the current user.
 
-Keep the application folder and LeanDesk-data in the same parent directory. Both server/src and server/dist resolve the application root two levels up. Use --data or LEANDESK_DATA to select a different dedicated directory.
+Both server/src and server/dist resolve the application root two levels up. Production loads pg as a runtime dependency. Docker copies the production dependencies and migration files. The dedicated --data option bypasses the database for file fixtures.
 
 ## Regression checks
 
 Run npm run check, npm run build, npm test and npm run test:browser. Browser tests create fresh data directories and import an example copy. Set LEANDESK_TEST_DEV=1 to exercise the development middleware instead. LEANDESK_CHROMIUM can point to a compatible local executable. The existing tests include intentionally invalid Lean buffers. These are diagnostics fixtures and are never installed as a worksheet.
 
-The example suite in tests/examples/suite.mjs runs against the native source server and the Docker production build. The Docker harness supplies a unique worksheet and verifies the seed before saving, then forces container recreation and checks worksheet text, workspace identity, history and Lean evaluation. The test uses its own temporary Compose project and dedicated port.
+The example suite in tests/examples/suite.mjs runs against the native source server and the Docker production build. The Docker harness verifies an empty revision-zero database before saving a unique marker, then forces container recreation and checks text, revision, workspace identity and Lean evaluation. The test uses its own temporary Compose project and dedicated port.

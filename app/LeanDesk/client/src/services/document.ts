@@ -1,5 +1,6 @@
 import type { Input, Output, SaveKind } from '@leandesk/shared'
 import { Conflict, explain } from './api'
+import type { tabHistory } from './tabHistory'
 import { openDrafts, type Draft } from './drafts'
 
 export type SaveState = {
@@ -12,10 +13,12 @@ export type SaveState = {
 
 // Own the latest text independently of Monaco and the Lean request lifecycle.
 export function openDocument(
-  first: Pick<Output<'load'>, 'workspace' | 'digest' | 'text'>,
+  first: Pick<Output<'load'>, 'workspace' | 'digest' | 'text' | 'storage'>,
   write: (body: Input<'save'>) => Promise<Output<'save'>>,
   update: (patch: Partial<SaveState>) => void,
+  history?: ReturnType<typeof tabHistory>,
 ) {
+  const temporary = first.storage === 'temporary'
   let text = first.text,
     disk = first.text,
     base = first.digest
@@ -24,7 +27,7 @@ export function openDocument(
     retry = 0,
     saveTimer = 0
   let view: SaveState = {
-    saved: 'Saved',
+    saved: temporary ? 'Temporary' : 'Saved',
     dirty: false,
     conflict: false,
     recovery: 0,
@@ -45,6 +48,9 @@ export function openDocument(
     recovery.forget(draft)
     emit({ recovery: drafts.length })
   }
+  // A lost acknowledgement leaves the server state uncertain even when
+  // the user has undone back to the last locally confirmed text.
+  let uncertain = false
   let restoring: Draft | undefined
   const autosaveDelay = 1500
   let editedAt = 0
@@ -59,11 +65,12 @@ export function openDocument(
   }
   function planSave(delay: number) {
     clearTimeout(saveTimer)
-    if (!disposed && !view.conflict) saveTimer = window.setTimeout(save, delay)
+    if (!temporary && !disposed && !view.conflict)
+      saveTimer = window.setTimeout(save, delay)
   }
   // Serialize writes. An acknowledged save may already be behind the editor.
   async function save(kind: SaveKind = 'auto') {
-    if (disposed || view.conflict) return
+    if (temporary || disposed || view.conflict) return
     if (kind !== 'auto') nextSave = kind
     if (saving) return
     const intent = nextSave
@@ -72,10 +79,12 @@ export function openDocument(
     const snapshot = text
     saving = true
     try {
-      if (snapshot !== disk) {
+      if (snapshot !== disk || uncertain) {
         emit({ saved: 'Saving…' })
         const r = await write({ text: snapshot, base, kind: intent })
         if (disposed || view.conflict) return
+        uncertain = false
+        if (snapshot !== disk) history?.record(disk, intent)
         disk = snapshot
         base = r.digest
       }
@@ -94,7 +103,7 @@ export function openDocument(
         emit({
           saved: 'Saved',
           dirty: false,
-          storageError: warning,
+          storageError: warning || history?.warning || '',
         })
       } else {
         recovery.stash(base, text)
@@ -108,6 +117,7 @@ export function openDocument(
       if (disposed || view.conflict) return
       if (e instanceof Conflict) conflict(e)
       else {
+        uncertain = first.storage === 'postgres'
         if (intent !== 'auto') nextSave = intent
         emit({ saved: 'Unsaved', storageError: explain(e) + ' Retrying save.' })
         planSave(Math.min(10000, 800 * 2 ** retry++))
@@ -117,7 +127,11 @@ export function openDocument(
     }
   }
 
-  emit({ ...view, recovery: drafts.length })
+  emit({
+    ...view,
+    storageError: warning || history?.warning || '',
+    recovery: drafts.length,
+  })
   return {
     drafts,
     forget,
@@ -137,13 +151,26 @@ export function openDocument(
     },
     observe(previous: string, digest: string) {
       if (previous === base && !saving && !view.dirty && digest !== base)
-        conflict(new Conflict('The worksheet changed on disk.'))
+        conflict(
+          new Conflict(
+            first.storage === 'postgres'
+              ? 'A different revision was saved in PostgreSQL.'
+              : 'The worksheet changed on disk.',
+          ),
+        )
     },
     edit(value: string) {
       if (disposed) return
       text = value
       recovery.stash(base, text)
-      emit({ dirty: true, saved: view.conflict ? 'Saving paused' : 'Unsaved' })
+      emit({
+        dirty: true,
+        saved: temporary
+          ? 'Temporary'
+          : view.conflict
+            ? 'Saving paused'
+            : 'Unsaved',
+      })
       editedAt = performance.now()
       planSave(autosaveDelay)
     },

@@ -1,4 +1,6 @@
 import { Trace } from './lean/trace'
+import { openManaged, settings } from './storage/managed'
+import type { WorksheetStore } from './storage/store'
 import { routes } from './api/routes'
 import type { IncomingMessage, ServerResponse, Server } from 'node:http'
 import { createServer } from 'node:http'
@@ -27,8 +29,16 @@ export function makeDesk(
   frontend?: Frontend,
 ) {
   const store = openWorkspace(dir, source)
-  const { file } = store
-  dir = store.dir
+  return serve(store, store.dir, store.file, frontend)
+}
+
+export function serve(
+  store: WorksheetStore,
+  dir: string,
+  file: string,
+  frontend?: Frontend,
+  dispose?: () => Promise<void>,
+) {
   const lean = new Lean(dir, file)
   const trace = new Trace(lean)
   const dispatch = routes(store, lean, trace)
@@ -113,14 +123,22 @@ export function makeDesk(
       resolve()
     })
   })
-  async function shutdown() {
+  let finishing: Promise<void> | undefined
+  function shutdown() {
+    return (finishing ??= finish())
+  }
+  async function finish() {
     if (!closing) {
       closing = true
       server.close()
       server.closeAllConnections()
     }
     await closed
-    await lean.processes.drain()
+    try {
+      await lean.processes.drain()
+    } finally {
+      await dispose?.()
+    }
   }
   return { server, lean, trace, file, shutdown }
 }
@@ -141,18 +159,39 @@ export async function launch(dev?: (server: Server) => Promise<Frontend>) {
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw Error('Invalid port')
   let frontend: Frontend
-  const { server, shutdown, file } = makeDesk(
-    option('--data') || process.env.LEANDESK_DATA,
-    option('--import'),
-    dev ? (req, res) => frontend(req, res) : undefined,
-  )
-  if (dev) frontend = await dev(server)
+  const legacy = option('--data')
+  const temporary = process.argv.includes('--temporary')
+  if (legacy && temporary) throw Error('Use either --data or --temporary.')
+  if (option('--import') && !legacy)
+    throw Error('Legacy --import needs an explicit --data directory.')
+  const handler: Frontend | undefined = dev
+    ? (req, res) => frontend(req, res)
+    : undefined
+  const managed = legacy
+    ? undefined
+    : await openManaged(temporary ? null : settings()).catch((error) => {
+        throw Error(
+          'Cannot open PostgreSQL. ' +
+            error.message +
+            ' Check Docker and the database service. For a temporary session use npm start -- --temporary.',
+        )
+      })
+  const { server, shutdown, file } = managed
+    ? serve(managed.store, managed.dir, managed.file, handler, managed.close)
+    : makeDesk(legacy, option('--import'), handler)
+  try {
+    if (dev) frontend = await dev(server)
+  } catch (error) {
+    await shutdown()
+    throw error
+  }
   server.on('error', (err) => {
+    void shutdown().catch(() => {})
     console.error(
       'code' in err && err.code === 'EADDRINUSE'
         ? 'Port ' +
             port +
-            ' is busy. Close the other launcher or run npm start -- --port 8766'
+            ' is busy. Stop the other launcher before starting this server.'
         : err.message,
     )
     process.exitCode = 1
@@ -163,7 +202,11 @@ export async function launch(dev?: (server: Server) => Promise<Frontend>) {
       'Learning Lean  |  ' +
         url +
         '\nEditing ' +
-        file +
+        (managed
+          ? temporary
+            ? 'a TEMPORARY worksheet. Download before closing.'
+            : 'the PostgreSQL Playground'
+          : file) +
         (container
           ? '\nUse docker compose down to stop a detached server.'
           : '\nKeep this window open. Press Ctrl+C to stop.'),

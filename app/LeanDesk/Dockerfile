@@ -30,17 +30,27 @@ RUN npm ci --include=dev --no-audit --no-fund
 COPY . .
 RUN npm run check && npm run build
 
+FROM base AS production-deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY client/package.json ./client/
+COPY server/package.json ./server/
+COPY shared/package.json ./shared/
+RUN npm ci --omit=dev --workspace server --no-audit --no-fund
+
 FROM base AS runtime
 WORKDIR /app
 COPY --from=toolchain /opt/lean /opt/lean
 ENV PATH="/opt/lean/bin:${PATH}" NODE_ENV=production HOME=/tmp \
-    LEANDESK_ENV_DIR=/mathlib LEANDESK_CONTAINER=1 LEANDESK_DATA=/data LEANDESK_PORT=8765
+    LEANDESK_ENV_DIR=/mathlib LEANDESK_CONTAINER=1 LEANDESK_PORT=8765
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git tar gzip \
     && rm -rf /var/lib/apt/lists/* \
-    && mkdir /data /mathlib && chown node:node /data /mathlib
+    && mkdir /mathlib && chown node:node /mathlib
 COPY scripts/environment.mjs scripts/mathlib.mjs scripts/mathlib-lock.json ./scripts/
 COPY tests/mathlib.test.mjs ./tests/
 COPY tests/examples/harness.mjs ./tests/examples/
+COPY --from=production-deps /app/node_modules ./node_modules
+COPY server/migrations/ ./server/migrations/
 COPY --from=build /app/client/dist ./client/dist
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/THIRD-PARTY.txt ./

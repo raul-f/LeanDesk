@@ -27,6 +27,7 @@ const status = z.object({
   token: z.string().nullable(),
   problem: z.string(),
   digest: z.string(),
+  storageOffline: z.boolean().optional(),
 })
 const empty = z.strictObject({})
 const position = point.extend({ token: z.string() }).strict()
@@ -67,6 +68,7 @@ export const requests = {
 export type Route = keyof typeof requests
 export const responses = {
   load: status.extend({
+    storage: z.enum(['file', 'postgres', 'temporary']).optional(),
     text: worksheet,
     mathlib: z.enum(['ready', 'missing', 'damaged']).optional(),
     container: z.boolean().optional(),

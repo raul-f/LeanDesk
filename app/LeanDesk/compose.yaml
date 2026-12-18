@@ -1,8 +1,51 @@
 services:
+  db:
+    image: postgres:17.12-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
+    environment:
+      POSTGRES_DB: leandesk
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        set -o pipefail
+        key=/run/desk-key/password
+        if [ -s /run/desk-key/initialized ] && [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          echo "Missing LeanDesk database volume. Restore the matching database." >&2
+          exit 1
+        fi
+        if [ ! -s "$$key" ]; then
+          if [ -s "$$PGDATA/PG_VERSION" ]; then
+            echo "Missing LeanDesk credentials. Restore the matching key volume." >&2
+            exit 1
+          fi
+          od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$$key.new"
+          chmod 0444 "$$key.new"
+          mv "$$key.new" "$$key"
+        fi
+        if [ ! -f /run/desk-key/initialized ]; then
+          touch /run/desk-key/initialized
+          chown postgres:postgres /run/desk-key/initialized
+        fi
+        POSTGRES_PASSWORD=$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+        export POSTGRES_PASSWORD
+        exec docker-entrypoint.sh postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - dbkey:/run/desk-key
+      - ./scripts/postgres.sql:/docker-entrypoint-initdb.d/01-leandesk.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=$$(cat /run/desk-key/password) psql -h 127.0.0.1 -U leandesk_app -d leandesk -c 'SELECT 1' >/dev/null"]
+      interval: 3s
+      timeout: 4s
+      retries: 25
+      start_period: 10s
   leandesk:
     build:
       context: .
       target: runtime
+    depends_on:
+      db:
+        condition: service_healthy
     init: true
     user: "${LEANDESK_DOCKER_USER:-1000:1000}"
     stop_grace_period: 25s
@@ -12,15 +55,14 @@ services:
       - "127.0.0.1:${LEANDESK_PORT:-8765}:${LEANDESK_PORT:-8765}"
     volumes:
       - mathlib:/mathlib
-      - type: bind
-        source: "${LEANDESK_DOCKER_DATA:-../LeanDesk-data}"
-        target: /data
+      - dbkey:/run/desk-key:ro
     read_only: true
     tmpfs:
       - /tmp:mode=1777
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
-
 volumes:
   mathlib:
+  pgdata:
+  dbkey:

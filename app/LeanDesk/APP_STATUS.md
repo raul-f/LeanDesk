@@ -1,19 +1,19 @@
 # LeanDesk · Application status
 
-**18 December 2026 · 0.7.0-alpha.1 · Last stable 0.6.1.** The [approved design](DESIGN-0.7.md) defines the rest of 0.7. This status tracks software releases only.
+**18 December 2026 · 0.7.0-alpha.2 · Last stable 0.6.1.** See the [approved design](DESIGN-0.7.md) for scope and [Windows setup](DOCKER.md) for installation.
 
-## Current behavior
+## Current checkpoint
 
-One local worksheet, disk history, emergency browser drafts, Folio, Goal, Trace, hover and optional Mathlib. Existing launchers and the environment selector remain in place. No database setup yet. See the [README](README.md) for the isolated smoke test.
+Start.cmd starts the Docker application and PostgreSQL. Native Node and watch mode use the same Compose database by default. Develop.cmd runs native development. Stop.cmd stops the normal stack and retains volumes. Normal mode opens one fresh blank worksheet on first use and resumes the last saved source on restart. No legacy data is imported. Explicit --data fixtures keep the earlier file adapter.
 
-The application shell and Playground now have separate components. The session connects Monaco to independent document and checking services. Draft recovery and preferences use separate adapters. The HTTP layer can await a store without knowing its paths. See [Architecture](ARCHITECTURE.md).
+The PostgreSQL adapter checks revision numbers. History belongs to the browser tab. Emergency drafts survive refresh where local storage is available. Use a single editing client until Alpha 3. Backups and archives are scheduled for Alpha 7. Use disposable work and download anything valuable.
 
-## Verification
+## Evidence
 
-On Linux with Node 24.24.0 and Lean 4.37.0, type checking and the production build passed. The dependency tree came from a matching 0.6.1 lockfile. The new lockfile passed an offline npm ci dry run. Tests passed across 28 unit cases, 35 Node checks, 20 example worksheets, four reconnect checks, 16 Chromium cases and the Mathlib suite (six reported checks including its parent). The browser environment switch also passed with Mathlib installed. Mathlib used the local 4.37.0 cache.
+The user reported all Alpha 1 checks passing. Alpha 2 was exercised on Linux with Node 24.24.0, Lean 4.37.0, PostgreSQL 17.12 and Chromium. Checks included concurrent initialization, transaction rollback, stale writes, conflicting clients, stop and restart, interrupted saves, temporary editing, tab history, and reopening the built app against the same database. All data was disposable.
 
-Windows and Docker remain unverified for this alpha. The user reported both working on 0.6.1. Retain the earlier performance question for beta. Full import and restart took about 311 seconds in a Windows test versus about 31 seconds in Docker, with fast interactive Windows imports. Compare cold and repeat runs by phase before attributing the difference.
+Docker Compose configurations were validated. The launcher was exercised with simulated Docker commands using PowerShell on Linux. Docker Engine, Windows and the optional Mathlib installation were not exercised for Alpha 2. Check Start.cmd, persisted text after Stop.cmd and restart, and native access to the same database on Windows. Keep the earlier Windows full-import timing observation for beta.
 
 ## Next increment
 
-Alpha 2 introduces Compose PostgreSQL, isolated tests, schema initialization and launchers. Start with a fresh database and leave old worksheets, history and drafts untouched. Include setup instructions for Windows without a host PostgreSQL installation. Keep the course files outside the application patch.
+Alpha 3 adds independent tabs and document selection, structural transactions, editing leases and explicit takeover. Check delayed saves across switches, document identity with identical text and stale writes after takeover. Add a numbered migration for schema changes. Keep 001 unchanged. Do not introduce a legacy migration or modify course records.

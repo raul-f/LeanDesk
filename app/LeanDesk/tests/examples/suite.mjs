@@ -222,6 +222,12 @@ export async function exercise(t, withDesk) {
             }
             for (const n of [4, 7, 9, 12])
               await save(text.replace('(3, 4)', '(3, ' + n + ')'), n + 1)
+            if (original.storage === 'postgres') {
+              assert.deepEqual(await post('history'), [])
+              await post('save', { text, base: original.digest }, 409)
+              await save(text.replace('(3, 4)', '(3, 7)'), 8, 'restore')
+              break
+            }
             const history = await post('history')
             const earlier = await post('revision', { name: history[1].name })
             assert.equal(earlier.text, text.replace('(3, 4)', '(3, 7)'))

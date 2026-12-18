@@ -5,10 +5,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { createServer } from 'node:net'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { freePort } from './database-cluster.mjs'
 import { verifyProduction } from './production.mjs'
 
 test('Docker production image', async (t) => {
@@ -16,18 +13,11 @@ test('Docker production image', async (t) => {
     encoding: 'utf8',
   }).trim()
   assert.equal(os, 'linux', 'Switch Docker Desktop to Linux containers.')
-  const socket = createServer()
-  socket.listen(0, '127.0.0.1')
-  await once(socket, 'listening')
-  const port = socket.address().port
-  socket.close()
-  await once(socket, 'close')
+  const port = await freePort()
   const project = 'leandesk-test-' + randomUUID()
-  const dir = await mkdtemp(join(tmpdir(), 'LeanDesk Docker α '))
   const env = {
     ...process.env,
     LEANDESK_PORT: String(port),
-    LEANDESK_DOCKER_DATA: dir,
     LEANDESK_DOCKER_USER:
       process.platform === 'linux' && process.getuid()
         ? process.getuid() + ':' + process.getgid()
@@ -48,7 +38,7 @@ test('Docker production image', async (t) => {
   }
   let started = false
   try {
-    await verifyProduction(t, dir, port, async (recreate) => {
+    await verifyProduction(t, port, async (recreate) => {
       started = true
       await compose(
         'up',
@@ -64,7 +54,7 @@ test('Docker production image', async (t) => {
         'leandesk',
         'node',
         '-e',
-        "if (!process.getuid() || !require('fs').existsSync('/data/Practice/Workspace.lean')) process.exit(1)",
+        "if (!process.getuid() || !require('fs').existsSync('/run/desk-key/password') || require('fs').existsSync('/data/Practice/Workspace.lean')) process.exit(1)",
       )
       await compose('exec', '-T', 'leandesk', 'lean', '--version')
     })
@@ -78,11 +68,5 @@ test('Docker production image', async (t) => {
     throw error
   } finally {
     if (started) await compose('down', '--volumes', '--rmi', 'local')
-    await rm(dir, {
-      recursive: true,
-      force: true,
-      maxRetries: 10,
-      retryDelay: 100,
-    })
   }
 })

@@ -59,6 +59,7 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
       return {
         ...status(),
         ...data,
+        storage: store.storage ?? 'file',
         mathlib: installation()
           ? 'ready'
           : existsSync(pointer())
@@ -68,7 +69,21 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
       }
     },
     async status() {
-      return { ...status(), digest: (await store.load()).digest }
+      try {
+        const digest = store.digest
+          ? await store.digest()
+          : (await store.load()).digest
+        return { ...status(), digest }
+      } catch (error) {
+        if (
+          store.storage === 'postgres' &&
+          error instanceof Error &&
+          'status' in error &&
+          error.status === 503
+        )
+          return { ...status(), digest: '', storageOffline: true }
+        throw error
+      }
     },
     history: () => store.history(),
     revision: async ({ name }) => ({ text: await store.revision(name) }),

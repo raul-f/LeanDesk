@@ -4,7 +4,8 @@ import { launch } from './index'
 
 // The production integration test imports the same bundle without opening
 // the default worksheet. Node 22.12 predates import.meta.main.
-export { makeDesk } from './index'
+export { makeDesk, serve } from './index'
+export { openManaged } from './storage/managed'
 if (
   process.argv[1] &&
   pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url

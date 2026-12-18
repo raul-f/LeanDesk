@@ -102,11 +102,14 @@ export function App() {
               inserts code.
             </p>
             <p>
-              Disk autosave waits 1.5 seconds. Automatic history keeps at most
-              one revision every 10 seconds. Ctrl+S saves immediately and keeps
-              the previous disk copy when the text changes. Choose All saves in
-              History to see every retained revision. Only open code you trust.
-              Lean runs locally with your account’s permissions.
+              {v.storage === 'temporary'
+                ? 'Temporary editing is active. Download a copy before closing.'
+                : 'Autosave waits 1.5 seconds. Ctrl+S saves immediately. Automatic history samples the previous saved version every 10 seconds.'}
+              {v.storage === 'postgres'
+                ? ' History belongs to this browser tab. Only the current worksheet is stored in PostgreSQL. '
+                : ' '}
+              Only open code you trust. Lean runs locally with your account’s
+              permissions.
             </p>
             <p>
               Try <code>\forall</code>, <code>\r</code> or <code>\_1</code>{' '}

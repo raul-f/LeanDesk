@@ -2,6 +2,7 @@ import { create, mark } from '../features/editor/editor'
 import { attachHover } from '../features/editor/hover'
 import type { Environment, Output, Point } from '@leandesk/shared'
 import { api, Conflict } from './api'
+import { tabHistory } from './tabHistory'
 import { startChecking, type CheckState } from './checking'
 import { openDocument, type SaveState } from './document'
 import type { Draft } from './drafts'
@@ -10,11 +11,15 @@ export type View = CheckState &
   SaveState & {
     mathlib: NonNullable<Output<'load'>['mathlib']>
     container: boolean
+    storage: NonNullable<Output<'load'>['storage']>
+    databaseWarning: string
   }
 export const initial: View = {
   environment: 'core',
   mathlib: 'missing',
   container: false,
+  storage: 'file',
+  databaseWarning: '',
   point: { line: 0, character: 0 },
   messages: [],
   saved: 'Opening…',
@@ -44,6 +49,7 @@ export function start(
     engine: first.engine,
     mathlib: first.mathlib ?? 'missing',
     container: !!first.container,
+    storage: first.storage ?? 'file',
   }
   let disposed = false,
     beat = false
@@ -53,7 +59,9 @@ export function start(
     update(view)
   }
 
-  const doc = openDocument(first, (body) => api('save', body), emit)
+  const history =
+    first.storage === 'postgres' ? tabHistory(first.workspace) : undefined
+  const doc = openDocument(first, (body) => api('save', body), emit, history)
   const ed = create(el, doc.text, () => void doc.save('manual'))
   const pos = (): Point => {
     const p = ed.getPosition()!
@@ -108,7 +116,11 @@ export function start(
     try {
       const status = await api('status')
       if (disposed) return
-      doc.observe(previous, status.digest)
+      const databaseWarning = status.storageOffline
+        ? 'PostgreSQL unavailable. Keep this tab open or download your work.'
+        : ''
+      if (databaseWarning !== view.databaseWarning) emit({ databaseWarning })
+      if (!status.storageOffline) doc.observe(previous, status.digest)
       if (!signal.aborted && !view.conflict) lean.observe(status)
     } catch (e) {
       if (disposed) return
@@ -121,6 +133,9 @@ export function start(
   lean.sync()
   return {
     ed,
+    history: history?.list ?? (() => api('history')),
+    revision: (name: string, signal: AbortSignal) =>
+      history?.revision(name) ?? api('revision', { name }, signal),
     jump,
     drafts: doc.drafts,
     forget: doc.forget,

@@ -14,7 +14,7 @@ Trace locates steps using Lean syntax and obtains proof states from the live ser
 
 ## Distinguish recovery from permanent work
 
-Alpha 1 continues to save one file with digest checks, a lock and atomic replacement. The [0.7 design](DESIGN-0.7.md) selects Compose PostgreSQL as the sole persistent authority at cutover. Start fresh and leave 0.6.1 work untouched. No legacy migration is required.
+Alpha 2 uses Compose PostgreSQL as the persistent authority for the managed Playground. An explicit --data argument keeps the earlier file adapter available for tests. Start fresh and leave 0.6.1 work untouched. No legacy migration is required.
 
 Playground persistence supports resuming experiments. Session history, emergency drafts, Trash and backups have separate lifetimes. Long-term lesson records remain in ChatGPT until Curriculum. Keep stable document identity, conflict checks and honest acknowledgement across the storage change.
 
@@ -24,6 +24,6 @@ A 0.6.1 workspace identity includes the real data directory path and a marker. N
 
 ## Keep private work local by default
 
-Use a trusted single-user installation and one server per data directory. Keep personal data outside the source tree and preserve portable exports. The current server can run Lean code with local privileges. It has no isolation for untrusted users. Keep the published port on loopback. Authentication alone would not make shared execution safe.
+Use a trusted single-user installation and one server per Playground. Keep personal data outside the source tree and preserve portable exports. The current server can run Lean code with local privileges. It has no isolation for untrusted users. Keep the published port on loopback. Authentication alone would not make shared execution safe.
 
 Use a workflow that works without additional recurring services. Copy is a user-controlled transfer to a tutor. No automatic sending of code, credentials or learning records. Any later shared instance needs independent workspaces and explicit access boundaries.

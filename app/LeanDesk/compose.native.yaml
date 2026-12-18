@@ -1,0 +1,5 @@
+# Only native Node needs a host connection. The default stack has no DB port.
+services:
+  db:
+    ports:
+      - "127.0.0.1:${LEANDESK_DB_PORT:-55432}:5432"

@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { connect } from './examples/harness.mjs'
 import { exercise } from './examples/suite.mjs'
@@ -42,13 +40,8 @@ export async function reconnect(port) {
   }
 }
 
-// Require a fresh folder and verify a unique seed through the API before writes.
-export async function verifyProduction(t, dir, port, start) {
-  const file = join(dir, 'Practice', 'Workspace.lean')
-  await mkdir(join(dir, 'Practice'))
-  const seed =
-    '-- Test only ' + randomUUID() + '\nexample : True := by trivial\n'
-  await writeFile(file, seed, { flag: 'wx' })
+// Only a new, isolated Compose project is eligible for the write tests.
+export async function verifyProduction(t, port, start) {
   await start(false)
   const url = 'http://127.0.0.1:' + port
   // No idle HTTP connections from this run should outlive the first container.
@@ -61,26 +54,24 @@ export async function verifyProduction(t, dir, port, start) {
   await rejected.text()
   assert.equal(rejected.status, 403)
   const { post, opening } = await connect(port, { close: true })
-  assert.equal(
-    opening.text,
-    seed,
-    'Expected the isolated test worksheet. Stopping before any save.',
-  )
+  assert.equal(opening.storage, 'postgres')
+  assert.match(opening.workspace, /^pg[.]/)
+  assert.equal(opening.text, '')
+  assert.equal(opening.digest, '0')
+  const seed = '-- Docker test ' + randomUUID()
+  const marker = await post('save', { base: opening.digest, text: seed })
+  assert.equal(marker.digest, '1')
+  assert.equal((await post('load')).text, seed)
   await exercise(t, (run) => run(post))
   const saved = await post('load')
-  const history = await post('history')
-  assert.ok(history.length > 0)
   assert.notEqual(saved.text, seed)
-  assert.equal(await readFile(file, 'utf8'), saved.text)
-  assert.equal(
-    (await post('revision', { name: history.at(-1).name })).text,
-    seed,
-  )
+  assert.deepEqual(await post('history'), [])
   await start(true)
   const { post: reopened, opening: after } = await reconnect(port)
   assert.equal(after.workspace, opening.workspace)
   assert.equal(after.text, saved.text)
-  assert.deepEqual(await reopened('history'), history)
+  assert.equal(after.digest, saved.digest)
+  await reopened('save', { base: '0', text: 'stale' }, 409)
   const { token } = await reopened('sync', { text: after.text })
   const { messages } = await reopened('diagnostics', { token })
   assert.deepEqual(

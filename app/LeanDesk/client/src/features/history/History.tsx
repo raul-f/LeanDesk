@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Confirm } from '../../components/Confirm'
 import { checkpoints } from './checkpoints'
-import { api } from '../../services/api'
 import type { start } from '../../services/session'
 import type { Draft } from '../../services/drafts'
 import styles from './History.module.css'
@@ -30,7 +29,8 @@ export function History({ session, close, download, locked }: Props) {
   const item = rows.find((row) => row.name === selected) ?? rows[0]
   useEffect(() => {
     modal.current?.showModal()
-    api('history')
+    session
+      .history()
       .then((rows) => setItems((prev) => [...prev, ...rows]))
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
@@ -43,7 +43,8 @@ export function History({ session, close, download, locked }: Props) {
     }
     const ctrl = new AbortController()
     setPreview(undefined)
-    api('revision', { name: item.name }, ctrl.signal)
+    session
+      .revision(item.name, ctrl.signal)
       .then((r) => {
         if (!ctrl.signal.aborted) setPreview({ name: item.name, text: r.text })
       })

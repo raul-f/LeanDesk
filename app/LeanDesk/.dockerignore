@@ -32,3 +32,4 @@
 !scripts/mathlib-lock.json
 !tests/mathlib.test.mjs
 !tests/examples/harness.mjs
+!server/migrations/*.sql

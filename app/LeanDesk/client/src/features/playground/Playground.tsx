@@ -28,6 +28,9 @@ export function Playground({
   manualCopy: (text: string) => void
 }) {
   const { box, session, v, history, setHistory, fatal } = worksheet
+  const temporary = v.storage === 'temporary'
+  const postgres = v.storage === 'postgres'
+  const reloadAction = postgres ? 'Reload saved copy' : 'Reload disk copy'
   const [reload, setReload] = useState(false)
   const [notice, say] = useState('')
   const [layout, setLayout] = usePref(
@@ -127,6 +130,16 @@ export function Playground({
             </button>
           </div>
         </div>
+        {temporary && (
+          <div className="banner" role="status">
+            Temporary worksheet. Download your work before closing or reloading.
+          </div>
+        )}
+        {v.databaseWarning && !v.storageError && (
+          <div className="banner" role="alert">
+            {v.databaseWarning}
+          </div>
+        )}
         {(v.problem || fatal || v.storageError) && (
           <div className="banner" role="alert">
             {fatal || warning(v.storageError, v.problem)}{' '}
@@ -139,7 +152,7 @@ export function Playground({
               </button>
             ) : v.conflict ? (
               <button className="ui tool" onClick={() => setReload(true)}>
-                Reload disk copy
+                {reloadAction}
               </button>
             ) : null}
           </div>
@@ -173,7 +186,7 @@ export function Playground({
             <div className="rail">
               <small
                 aria-live="polite"
-                className={v.dirty || v.conflict ? 'alarm' : 'ok'}
+                className={temporary || v.dirty || v.conflict ? 'alarm' : 'ok'}
               >
                 {v.saved}
               </small>
@@ -320,7 +333,13 @@ export function Playground({
           </section>
         </div>
         <footer>
-          <span>Local worksheet · Practice/Workspace.lean</span>
+          <span>
+            {temporary
+              ? 'Temporary worksheet'
+              : postgres
+                ? 'PostgreSQL · Playground'
+                : 'Local worksheet · Practice/Workspace.lean'}
+          </span>
           <span>
             Unicode input · Type <code>\to</code> then press Tab for →
           </span>
@@ -328,13 +347,14 @@ export function Playground({
       </main>
       {reload && (
         <Confirm
-          title="Reload the disk copy?"
-          action="Reload disk copy"
+          title={postgres ? 'Reload the saved copy?' : 'Reload the disk copy?'}
+          action={reloadAction}
           cancel={() => setReload(false)}
           accept={() => session.current?.reload()}
         >
           Download any unsaved work first. Reloading replaces the editor
-          contents with the file on disk.
+          contents with{' '}
+          {postgres ? 'the saved database version' : 'the file on disk'}.
         </Confirm>
       )}
       {history && session.current && (
