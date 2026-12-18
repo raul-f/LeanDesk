@@ -1,14 +1,28 @@
-import type { Revision, SaveKind } from '@leandesk/shared'
+import type {
+  Revision,
+  SaveKind,
+  Input,
+  Credentials,
+  Board,
+} from '@leandesk/shared'
 
 type Read<T> = T | Promise<T>
 
 // The HTTP layer uses only document operations. Paths and the Lean project
 // are resolved by the server at startup, outside the storage contract.
+export interface PlaygroundStore {
+  access(input: Input<'access'>): Promise<Board>
+  change(input: Input<'change'>): Promise<Board>
+  read(id: string): Promise<{ text: string; digest: string }>
+  save(input: Input<'save'>): Promise<string>
+  authorize(auth: Credentials): Promise<void>
+}
 export interface WorksheetStore {
+  readonly playground?: PlaygroundStore
   readonly id: string
   readonly storage?: 'file' | 'postgres' | 'temporary'
   digest?(): Read<string>
-  load(): Read<{ text: string; digest: string }>
+  load(): Read<{ id?: string; text: string; digest: string }>
   save(base: string, text: string, kind?: SaveKind): Promise<string>
   history(): Read<Revision[]>
   revision(name: string): Read<string>

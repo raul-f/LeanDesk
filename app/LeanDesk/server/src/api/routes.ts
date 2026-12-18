@@ -1,4 +1,11 @@
-import { requests, type Route, type Input, type Output } from '@leandesk/shared'
+import {
+  credentials,
+  type Credentials,
+  requests,
+  type Route,
+  type Input,
+  type Output,
+} from '@leandesk/shared'
 import type { WorksheetStore } from '../storage/store'
 import { problem } from '../problem'
 import { Lean } from '../lean/lean'
@@ -52,7 +59,35 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
       throw problem(400, 'Invalid cursor position')
     return { text, point: { line, character } }
   }
+  const desk = store.playground
+  function managed() {
+    if (!desk) throw problem(400, 'This command needs PostgreSQL.')
+    return desk
+  }
+  let owner: Credentials | undefined
+  let generation = -1n
+  let checks = new AbortController()
   const handlers: Handlers = {
+    async access(input) {
+      const result = await managed().access(input)
+      const next = BigInt(result.generation)
+      if (
+        next > generation ||
+        (input.mode === 'release' &&
+          input.client === owner?.client &&
+          input.generation === owner.generation)
+      ) {
+        checks.abort()
+        checks = new AbortController()
+        owner = undefined
+        generation = next
+      }
+      if (result.writer && next === generation)
+        owner = { client: input.client, generation: result.generation }
+      return result
+    },
+    read: ({ id }) => managed().read(id),
+    change: (input) => managed().change(input),
     async load() {
       const data = await store.load()
       if (!lean.project) trace.prepare()
@@ -87,7 +122,9 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
     },
     history: () => store.history(),
     revision: async ({ name }) => ({ text: await store.revision(name) }),
-    async save({ base, text, kind }) {
+    async save(input) {
+      if (desk) return { digest: await desk.save(input) }
+      const { base, text, kind } = input
       return { digest: await store.save(base, text, kind) }
     },
     restart() {
@@ -127,10 +164,31 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
     name: K,
     body: unknown,
     signal: AbortSignal,
+    writer: unknown,
   ) {
     const parsed = requests[name].safeParse(body)
     if (!parsed.success) throw problem(400, 'Invalid request for ' + name)
     const arg = parsed.data as Input<K>
+    if (desk && (name === 'sync' || name === 'restart' || 'token' in arg)) {
+      const auth = credentials.safeParse(writer)
+      const valid = () =>
+        auth.success &&
+        owner?.client === auth.data.client &&
+        owner.generation === auth.data.generation
+      if (!auth.success || !valid())
+        throw problem(409, 'Only the editing client can control Lean.')
+      const fence = checks.signal
+      try {
+        await desk.authorize(auth.data)
+      } catch (e) {
+        // Continue local checking during an outage only for the last known writer.
+        if (!(e instanceof Error && 'status' in e && e.status === 503)) throw e
+      }
+      if (fence.aborted || !valid())
+        throw problem(409, 'Editing rights changed.')
+      signal = AbortSignal.any([signal, fence])
+      signal.throwIfAborted()
+    }
     if ('token' in arg) {
       if (!lean.child) throw problem(503, 'Lean disconnected. Reconnecting…')
     }
@@ -156,12 +214,12 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
       throw problem(404, 'Unknown route')
     if (!payload || typeof payload !== 'object' || Array.isArray(payload))
       throw problem(400, 'Expected JSON object')
-    const { workspace, ...body } = payload as Record<string, unknown>
+    const { workspace, writer, ...body } = payload as Record<string, unknown>
     if (name !== 'load' && workspace !== store.id)
       throw problem(
         409,
         'The workspace has changed. Download your draft before reloading.',
       )
-    return run(name as Route, body, signal)
+    return run(name as Route, body, signal, writer)
   }
 }

@@ -48,6 +48,7 @@ function worksheet(mathlib: 'ready' | 'missing' = 'missing') {
     return {
       getPosition: () => ({ lineNumber: 1, column: 1 }),
       getValue: () => text,
+      getModel: () => ({ dispose: vi.fn() }),
       focus: vi.fn(),
       dispose: vi.fn(),
       onDidChangeModelContent: (cb: () => void) => {

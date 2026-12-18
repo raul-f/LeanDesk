@@ -19,7 +19,11 @@ export async function reconnect(port) {
   const pauses = [100, 200, 400, 800, 1500, 2000]
   for (let attempt = 0; ; attempt++) {
     try {
-      return await connect(port, { close: true, loadTimeout: 2000 })
+      return await connect(port, {
+        writer: true,
+        close: true,
+        loadTimeout: 2000,
+      })
     } catch (error) {
       const code = error.cause?.code ?? error.code
       if (!transient.has(code) && error.name !== 'TimeoutError') throw error
@@ -53,7 +57,10 @@ export async function verifyProduction(t, port, start) {
   })
   await rejected.text()
   assert.equal(rejected.status, 403)
-  const { post, opening } = await connect(port, { close: true })
+  const { post, opening, auth } = await connect(port, {
+    writer: true,
+    close: true,
+  })
   assert.equal(opening.storage, 'postgres')
   assert.match(opening.workspace, /^pg[.]/)
   assert.equal(opening.text, '')
@@ -66,8 +73,43 @@ export async function verifyProduction(t, port, start) {
   const saved = await post('load')
   assert.notEqual(saved.text, seed)
   assert.deepEqual(await post('history'), [])
+  const board = await post('access', { mode: 'renew', ...auth })
+  const copy = await post('change', {
+    auth,
+    revision: board.revision,
+    action: { type: 'duplicate', id: opening.id, text: saved.text },
+  })
+  assert.equal(copy.tabs.length, 2)
+  assert.notEqual(copy.active, opening.id)
+  const pinned = await post('change', {
+    auth,
+    revision: copy.revision,
+    action: { type: 'pin', id: opening.id, pinned: true },
+  })
+  await post('change', {
+    auth,
+    revision: pinned.revision,
+    action: { type: 'select', id: opening.id },
+  })
+  const takeover = await post('access', {
+    mode: 'take',
+    client: randomUUID(),
+    generation: auth.generation,
+  })
+  assert.equal(takeover.writer, true)
+  await post('save', { base: saved.digest, text: '-- after takeover' }, 409)
+  await post('restart', {}, 409)
   await start(true)
-  const { post: reopened, opening: after } = await reconnect(port)
+  const {
+    post: reopened,
+    opening: after,
+    auth: current,
+  } = await reconnect(port)
+  const state = await reopened('access', { mode: 'renew', ...current })
+  assert.equal(state.active, opening.id)
+  assert.equal(state.tabs[0].pinned, true)
+  assert.equal(state.tabs[1].id, copy.active)
+  assert.equal((await reopened('read', { id: copy.active })).text, saved.text)
   assert.equal(after.workspace, opening.workspace)
   assert.equal(after.text, saved.text)
   assert.equal(after.digest, saved.digest)

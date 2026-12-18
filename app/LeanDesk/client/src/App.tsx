@@ -40,13 +40,16 @@ export function App() {
         <Brand />
         <span className="pipe" />
         <div className="row crumb">
-          Practice <I n="next" />
-          Workspace.lean
+          {v.board ? 'Playground' : 'Practice'} <I n="next" />
+          <span className="sheetTitle">
+            {v.board?.tabs.find((t) => t.id === v.board?.active)?.title ??
+              'Workspace.lean'}
+          </span>
         </div>
         <nav className="nav">
           <EnvironmentPicker
             view={v}
-            disabled={!session.current}
+            disabled={!session.current || !!(v.board && !v.board.writer)}
             onSelect={(name) => session.current?.selectEnvironment(name)}
           />
           <button
@@ -106,7 +109,7 @@ export function App() {
                 ? 'Temporary editing is active. Download a copy before closing.'
                 : 'Autosave waits 1.5 seconds. Ctrl+S saves immediately. Automatic history samples the previous saved version every 10 seconds.'}
               {v.storage === 'postgres'
-                ? ' History belongs to this browser tab. Only the current worksheet is stored in PostgreSQL. '
+                ? ' History belongs to this browser tab. PostgreSQL stores all open worksheets. Use Alt+N to create one, Alt+J to duplicate, Alt+P to pin, Alt+W to close and Alt+R to reopen. Alt+Up and Alt+Down switch tabs. '
                 : ' '}
               Only open code you trust. Lean runs locally with your account’s
               permissions.

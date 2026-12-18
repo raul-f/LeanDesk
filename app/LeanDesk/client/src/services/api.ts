@@ -1,5 +1,6 @@
 import {
   parseResponse,
+  type Credentials,
   type Input,
   type Output,
   type Route,
@@ -7,6 +8,10 @@ import {
 export class Conflict extends Error {}
 export class Superseded extends Error {}
 let workspace = ''
+let writer: Credentials | undefined
+export function setWriter(auth?: Credentials) {
+  writer = auth
+}
 export async function api<K extends Route>(
   name: K,
   ...args: {} extends Input<K>
@@ -28,7 +33,9 @@ export async function api<K extends Route>(
   try {
     r = await fetch('/api/' + name, {
       method: 'POST',
-      body: JSON.stringify({ workspace, ...body }),
+      body: JSON.stringify({ workspace, writer, ...body }),
+      keepalive:
+        name === 'access' && (body as Input<'access'>).mode === 'release',
       headers: { 'Content-Type': 'application/json', 'X-Lean-Desk': '1' },
       signal: requestSignal,
     })

@@ -33,7 +33,10 @@ test('isolated PostgreSQL Playground', async (t) => {
     await once(desk.server, 'listening')
     return {
       ...desk,
-      ...(await connect(desk.server.address().port, { close: true })),
+      ...(await connect(desk.server.address().port, {
+        close: true,
+        writer: true,
+      })),
     }
   }
   let a, b
@@ -54,9 +57,19 @@ test('isolated PostgreSQL Playground', async (t) => {
       await scalar('SELECT count(*)::int AS value FROM documents'),
       1,
     )
-    assert.deepEqual(await a.load(), { text: '', digest: '0' })
+    const initial = await a.load()
+    assert.match(initial.id, /^[0-9a-f-]{36}$/)
+    assert.deepEqual(initial, { id: initial.id, text: '', digest: '0' })
   })
   if (!a || !b) return
+  const client = crypto.randomUUID()
+  const { generation, active: id } = await a.playground.access({
+    mode: 'open',
+    client,
+  })
+  const auth = { client, generation }
+  const save = (store, base, text) =>
+    store.playground.save({ id, base, text, auth })
   await t.test(
     'rejects a closed active tab and rolls back its transaction',
     async () => {
@@ -76,8 +89,8 @@ test('isolated PostgreSQL Playground', async (t) => {
     'concurrent edits, retry and stale base after undo',
     async () => {
       const result = await Promise.allSettled([
-        a.save('0', 'one'),
-        b.save('0', 'two'),
+        save(a, '0', 'one'),
+        save(b, '0', 'two'),
       ])
       assert.equal(result.filter((x) => x.status === 'fulfilled').length, 1)
       assert.equal(
@@ -85,9 +98,9 @@ test('isolated PostgreSQL Playground', async (t) => {
         409,
       )
       const row = await a.load()
-      assert.equal(await b.save('0', row.text), '1')
-      assert.equal(await a.save('1', ''), '2')
-      await assert.rejects(b.save('0', 'stale'), { status: 409 })
+      assert.equal(await save(b, '0', row.text), '1')
+      assert.equal(await save(a, '1', ''), '2')
+      await assert.rejects(save(b, '0', 'stale'), { status: 409 })
       assert.equal(
         await scalar('SELECT ever_edited AS value FROM playground_worksheets'),
         true,
@@ -98,16 +111,21 @@ test('isolated PostgreSQL Playground', async (t) => {
     'fails closed on a newer schema or incorrect checksum',
     async () => {
       await pool.query(
-        "INSERT INTO schema_version(version,checksum) VALUES(2,'future')",
+        "INSERT INTO schema_version(version,checksum) VALUES(3,'future')",
       )
       await assert.rejects(openPostgres(pool), /Unsupported/)
-      await pool.query('DELETE FROM schema_version WHERE version=2')
+      await pool.query('DELETE FROM schema_version WHERE version=3')
       const checksum = await scalar(
-        'SELECT checksum AS value FROM schema_version',
+        'SELECT checksum AS value FROM schema_version WHERE version=1',
       )
-      await pool.query("UPDATE schema_version SET checksum='broken'")
+      await pool.query(
+        "UPDATE schema_version SET checksum='broken' WHERE version=1",
+      )
       await assert.rejects(openPostgres(pool), /checksum/)
-      await pool.query('UPDATE schema_version SET checksum=$1', [checksum])
+      await pool.query(
+        'UPDATE schema_version SET checksum=$1 WHERE version=1',
+        [checksum],
+      )
     },
   )
   const text = "-- ' λ\nexample (α : Type) (x : α) : x = x := by\n  rfl\n"
@@ -142,10 +160,171 @@ test('isolated PostgreSQL Playground', async (t) => {
       for (let n = 0; pool.totalCount && n < 100; n++)
         await new Promise((r) => setTimeout(r, 20))
       assert.equal(pool.totalCount, 0)
-      await assert.rejects(a.save('3', 'offline'), { status: 503 })
+      await assert.rejects(save(a, '3', 'offline'), { status: 503 })
       start()
       assert.equal((await openPostgres(pool)).id, a.id)
-      assert.deepEqual(await a.load(), { text, digest: '3' })
+      assert.deepEqual(await a.load(), { id, text, digest: '3' })
+    },
+  )
+})
+
+test('managed tabs and ownership', async (t) => {
+  const { config } = await cluster(t)
+  const pool = connectDatabase(config)
+  t.after(() => pool.end())
+  // Recreate an Alpha 2 installation using the unmodified first migration.
+  const { readFileSync } = await import('node:fs')
+  const { createHash } = await import('node:crypto')
+  const sql = readFileSync(
+    'server/migrations/001_playground.sql',
+    'utf8',
+  ).replace(/\r\n/g, '\n')
+  await pool.query(sql)
+  await pool.query(
+    'CREATE TABLE schema_version(version integer primary key,checksum text,applied_at timestamptz default now())',
+  )
+  await pool.query(
+    'INSERT INTO schema_version(version,checksum) VALUES(1,$1)',
+    [createHash('sha256').update(sql).digest('hex')],
+  )
+  const {
+    rows: [{ id }],
+  } = await pool.query(
+    "UPDATE documents SET source='-- original', revision=7 RETURNING id",
+  )
+  await pool.query('UPDATE playground_worksheets SET ever_edited=true')
+  const desk = (await openPostgres(pool)).playground
+  const client = crypto.randomUUID(),
+    other = crypto.randomUUID()
+  let board = await desk.access({ mode: 'open', client })
+  let auth = { client, generation: board.generation }
+  const change = async (action) =>
+    (board = await desk.change({ auth, revision: board.revision, action }))
+  const save = (id, base, text) => desk.save({ id, base, text, auth })
+  const stale = { status: 409 }
+  await t.test(
+    'upgrade keeps the active UUID, contents and revision',
+    async () => {
+      assert.equal(board.active, id)
+      assert.deepEqual(await desk.load(), {
+        id,
+        text: '-- original',
+        digest: '7',
+      })
+      assert.equal(
+        (await desk.access({ mode: 'open', client: other })).writer,
+        false,
+      )
+      await assert.rejects(
+        desk.save({ id, base: '7', text: 'no lease' }),
+        stale,
+      )
+    },
+  )
+  await t.test(
+    'equal titles and equal sources remain independent, late save goes to inactive tab',
+    async () => {
+      await change({ type: 'duplicate', id, text: '-- original' })
+      const copy = board.active
+      assert.notEqual(copy, id)
+      await change({ type: 'rename', id: copy, title: 'Worksheet 1' })
+      await change({ type: 'pin', id: copy, pinned: true })
+      await change({ type: 'move', id: copy, position: 0 })
+      await assert.rejects(
+        change({ type: 'close', id: copy, digest: '0' }),
+        stale,
+      )
+      await assert.rejects(
+        desk.change({ auth, revision: '0', action: { type: 'new' } }),
+        stale,
+      )
+      await save(id, '7', '-- late')
+      assert.equal((await desk.read(copy)).text, '-- original')
+      const reopened = (await openPostgres(pool)).playground
+      assert.equal((await reopened.load()).id, copy)
+      assert.deepEqual(
+        (await reopened.access({ mode: 'renew', ...auth })).tabs.map((x) => [
+          x.id,
+          x.title,
+          x.pinned,
+        ]),
+        [
+          [copy, 'Worksheet 1', true],
+          [id, 'Worksheet 1', false],
+        ],
+      )
+      await assert.rejects(change({ type: 'close', id, digest: '7' }), stale)
+    },
+  )
+  await t.test(
+    'takeover fences the old writer even at a matching revision',
+    async () => {
+      const previous = auth
+      const takeover = {
+        mode: 'take',
+        generation: auth.generation,
+        client: other,
+      }
+      const next = await desk.access(takeover)
+      assert.equal(next.writer, true)
+      await assert.rejects(save(id, '8', '-- stale'), stale)
+      await assert.rejects(change({ type: 'new' }), stale)
+      await assert.rejects(desk.authorize(auth), stale)
+      await assert.rejects(desk.access(takeover), stale)
+      assert.equal(
+        (await desk.access({ mode: 'renew', ...previous })).writer,
+        false,
+      )
+      await desk.access({ mode: 'release', ...previous })
+      auth = { client: other, generation: next.generation }
+      await desk.authorize(auth)
+      await pool.query(
+        "UPDATE playground_state SET lease_until=now()-interval '1 second'",
+      )
+      await assert.rejects(save(id, '8', 'expired'), { status: 423 })
+      const again = await desk.access({ mode: 'open', client })
+      assert.equal(again.writer, true)
+      await assert.rejects(save(id, '8', 'stale'), stale)
+      auth = { client, generation: again.generation }
+    },
+  )
+  await t.test(
+    'close, restore, expiry, erased work and atomic last-tab replacement',
+    async () => {
+      const copy = board.active
+      await change({ type: 'pin', id: copy, pinned: false })
+      await change({ type: 'close', id: copy, digest: '0' })
+      await assert.rejects(save(copy, '0', 'closed'), stale)
+      assert.equal(board.active, id)
+      await change({ type: 'close', id, digest: '8' })
+      const blank = board.active
+      assert.equal(board.tabs.length, 1)
+      assert.equal(board.trash.length, 2)
+      assert.equal((await desk.load()).text, '')
+      await change({ type: 'restore', id })
+      assert.equal((await desk.load()).text, '-- late')
+      await change({ type: 'close', id: blank, digest: '0' })
+      assert.equal(board.trash.length, 1)
+      await change({ type: 'new' })
+      const erased = board.active
+      await desk.save({ id: erased, base: '0', text: '', edited: true, auth })
+      await change({ type: 'close', id: erased, digest: '0' })
+      assert.equal(board.trash[0].id, erased)
+      await pool.query(
+        "UPDATE playground_worksheets SET closed_at=now()-interval '8 days',expires_at=now()-interval '1 day' WHERE document_id=$1",
+        [copy],
+      )
+      await assert.rejects(change({ type: 'restore', id: copy }), stale)
+      await desk.access({ mode: 'release', ...auth })
+      assert.equal(
+        (await desk.access({ mode: 'open', client: other })).writer,
+        true,
+      )
+      assert.equal(
+        (await pool.query('SELECT 1 FROM documents WHERE id=$1', [copy]))
+          .rowCount,
+        0,
+      )
     },
   )
 })

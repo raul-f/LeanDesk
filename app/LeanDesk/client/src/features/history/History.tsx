@@ -11,9 +11,10 @@ type Props = {
   session: ReturnType<typeof start>
   close: () => void
   download: (text: string) => void
+  readOnly?: boolean
   locked: boolean
 }
-export function History({ session, close, download, locked }: Props) {
+export function History({ session, close, download, locked, readOnly }: Props) {
   const modal = useRef<HTMLDialogElement>(null)
   const [items, setItems] = useState<Item[]>(
     session.drafts.map((d) => ({ name: d.key, time: d.time, draft: d })),
@@ -142,7 +143,11 @@ export function History({ session, close, download, locked }: Props) {
           </select>
           <textarea aria-label="Revision preview" value={text ?? ''} readOnly />
           {locked && (
-            <p>Resolve pending saves or conflicts before restoring.</p>
+            <p>
+              {readOnly
+                ? 'Take over editing before restoring.'
+                : 'Resolve pending saves or conflicts before restoring.'}
+            </p>
           )}
           <div className="row spread">
             <button
@@ -152,7 +157,7 @@ export function History({ session, close, download, locked }: Props) {
             >
               Download copy
             </button>
-            {item.draft && (
+            {item.draft && !readOnly && (
               <button
                 className="ui tool alarm"
                 onClick={() => confirmAction('discard')}

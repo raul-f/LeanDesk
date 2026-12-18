@@ -1,7 +1,12 @@
 export type Draft = { key: string; text: string; base: string; time: number }
 
 // One slot per writer. A restored preview may belong to another live tab.
-export function openDrafts(workspace: string, saved: string, warn: () => void) {
+export function openDrafts(
+  workspace: string,
+  saved: string | undefined,
+  warn: () => void,
+  readOnly = false,
+) {
   const prefix = 'desk.draft.' + workspace + '.'
   const own = prefix + crypto.randomUUID()
   const drafts: Draft[] = []
@@ -16,7 +21,7 @@ export function openDrafts(workspace: string, saved: string, warn: () => void) {
     if (value !== null) warn()
   }
   try {
-    for (const key of Object.keys(localStorage)) {
+    for (const key of readOnly ? [] : Object.keys(localStorage)) {
       if (!key.startsWith(prefix)) continue
       try {
         const draft = read(key)

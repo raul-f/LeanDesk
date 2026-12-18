@@ -1,0 +1,340 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Draft } from '../../services/drafts'
+import type { Action } from '@leandesk/shared'
+import { Confirm } from '../../components/Confirm'
+import { I } from '../../components/art'
+import type { useWorksheet } from './useWorksheet'
+import styles from './Tabs.module.css'
+
+type Panel = 'actions' | 'rename' | 'trash' | 'take'
+export function Tabs({
+  worksheet,
+  download,
+}: {
+  worksheet: ReturnType<typeof useWorksheet>
+  download: (text: string, title: string) => void
+}) {
+  const { session, v, take } = worksheet
+  const { tabs, active: id, writer, trash } = v.board!
+  const index = tabs.findIndex((t) => t.id === id)
+  const tab = tabs[index]
+  const [panel, set] = useState<Panel>()
+  const [drafts, found] = useState<(Draft & { title: string })[]>([])
+  const [title, rename] = useState('')
+  const modal = useRef<HTMLDialogElement>(null)
+  const selected = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    selected.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [id, index])
+  useEffect(() => {
+    if (panel && panel !== 'take') modal.current?.showModal()
+  }, [panel])
+  function send(a: Action) {
+    set(undefined)
+    void session.current?.change(a)
+  }
+  const duplicate = () =>
+    send({ type: 'duplicate', id, text: session.current!.ed.getValue() })
+  const pin = () => send({ type: 'pin', id, pinned: !tab.pinned })
+  const close = () => send({ type: 'close', id, digest: tab.digest })
+  const reopen = () => send({ type: 'restore', id: trash[0].id })
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (
+        !e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.shiftKey ||
+        e.isComposing ||
+        e.repeat ||
+        v.pending ||
+        document.querySelector('dialog[open]')
+      )
+        return
+      const dir = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+      if (dir) {
+        send({
+          type: 'select',
+          id: tabs[(index + dir + tabs.length) % tabs.length].id,
+        })
+      } else if (writer) {
+        switch (e.key.toLowerCase()) {
+          case 'n':
+            send({ type: 'new' })
+            break
+          case 'j':
+            duplicate()
+            break
+          case 'p':
+            pin()
+            break
+          case 'r':
+            if (trash.length) reopen()
+            break
+          case 'w':
+            if (!tab.pinned) close()
+            break
+          default:
+            return
+        }
+      } else return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  })
+  return (
+    <>
+      {!writer && (
+        <div className={styles.reader} role="status">
+          <span>
+            <b>Read-only</b> · Refresh for the latest saved worksheets. Live
+            checking belongs to the editor.
+          </span>
+          <button
+            className="ui tool primary"
+            disabled={v.pending}
+            onClick={() => set('take')}
+          >
+            Take over
+          </button>
+        </div>
+      )}
+      {v.tabError && (
+        <div className="banner" role="alert">
+          {v.tabError}
+        </div>
+      )}
+      <div className={styles.strip}>
+        <div className={styles.list} role="group" aria-label="Worksheets">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              ref={t.id === id ? selected : undefined}
+              className={'ui ' + styles.tab}
+              disabled={v.pending}
+              aria-pressed={t.id === id}
+              aria-label={t.title}
+              title={t.title + (t.pinned ? ' · Pinned' : '')}
+              onClick={() => {
+                if (t.id !== id) send({ type: 'select', id: t.id })
+              }}
+            >
+              {t.pinned && (
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  aria-label="Pinned"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path d="M9 3h6v8l3 3v2H6v-2l3-3ZM12 16v6M7 3h10" />
+                </svg>
+              )}
+              <span>{t.title}</span>
+              {v.unsaved?.includes(t.id) && (
+                <b className="alarm" aria-label="Unsaved">
+                  •
+                </b>
+              )}
+            </button>
+          ))}
+        </div>
+        {writer && (
+          <div className={styles.tools}>
+            <button
+              className="ui"
+              aria-label="New worksheet"
+              title="New worksheet · Alt N"
+              disabled={v.pending}
+              onClick={() => send({ type: 'new' })}
+            >
+              +
+            </button>
+            <button
+              className="ui"
+              aria-label="Worksheet actions"
+              title="Worksheet actions"
+              disabled={v.pending}
+              onClick={() => set('actions')}
+            >
+              •••
+            </button>
+            <button
+              className="ui"
+              aria-label="Close worksheet"
+              title={
+                tab.pinned ? 'Unpin before closing' : 'Close worksheet · Alt W'
+              }
+              disabled={v.pending || tab.pinned}
+              onClick={close}
+            >
+              <I n="x" />
+            </button>
+          </div>
+        )}
+      </div>
+      {panel === 'take' ? (
+        <Confirm
+          title="Take over editing?"
+          action="Take over editing"
+          cancel={() => set(undefined)}
+          accept={() => {
+            set(undefined)
+            void take()
+          }}
+        >
+          Open the latest saved worksheets here. The other client will become
+          read-only. Its unsaved edits stay on that device. Download any unsaved
+          text in this window first.
+        </Confirm>
+      ) : (
+        panel && (
+          <dialog
+            ref={modal}
+            className={styles.modal}
+            onCancel={() => set(undefined)}
+          >
+            <div className="row spread">
+              <h2>
+                {panel === 'rename'
+                  ? 'Rename worksheet'
+                  : panel === 'trash'
+                    ? 'Trash'
+                    : 'Worksheet actions'}
+              </h2>
+              <button
+                className="ui icon"
+                aria-label="Dismiss"
+                onClick={() => set(undefined)}
+              >
+                <I n="x" />
+              </button>
+            </div>
+            {panel === 'actions' ? (
+              <div className={styles.actions}>
+                <button className="ui tool" onClick={duplicate}>
+                  Duplicate <kbd>Alt J</kbd>
+                </button>
+                <button
+                  className="ui tool"
+                  onClick={() => {
+                    rename(tab.title)
+                    set('rename')
+                  }}
+                >
+                  Rename
+                </button>
+                <button className="ui tool" onClick={pin}>
+                  {tab.pinned ? 'Unpin' : 'Pin'} <kbd>Alt P</kbd>
+                </button>
+                <button
+                  className="ui tool"
+                  disabled={index === 0}
+                  onClick={() =>
+                    send({ type: 'move', id, position: index - 1 })
+                  }
+                >
+                  Move left
+                </button>
+                <button
+                  className="ui tool"
+                  disabled={index === tabs.length - 1}
+                  onClick={() =>
+                    send({ type: 'move', id, position: index + 1 })
+                  }
+                >
+                  Move right
+                </button>
+                <button
+                  className="ui tool"
+                  disabled={!trash.length}
+                  onClick={reopen}
+                >
+                  Reopen closed <kbd>Alt R</kbd>
+                </button>
+                <button
+                  className="ui tool"
+                  onClick={() => {
+                    found(session.current!.detachedDrafts())
+                    set('trash')
+                  }}
+                >
+                  Trash <span>{trash.length}</span>
+                </button>
+                <button
+                  className="ui tool"
+                  disabled={tab.pinned}
+                  onClick={close}
+                >
+                  Close worksheet <kbd>Alt W</kbd>
+                </button>
+              </div>
+            ) : panel === 'rename' ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (title.trim())
+                    send({ type: 'rename', id, title: title.trim() })
+                }}
+              >
+                <input
+                  autoFocus
+                  maxLength={120}
+                  aria-label="Worksheet title"
+                  value={title}
+                  onChange={(e) => rename(e.target.value)}
+                  onFocus={(e) => e.target.select()}
+                />
+                <button className="ui tool primary" disabled={!title.trim()}>
+                  Rename
+                </button>
+              </form>
+            ) : (
+              <div className={styles.actions}>
+                <p>
+                  Edited worksheets stay here for seven days. Select one to
+                  reopen it.
+                </p>
+                {!trash.length && <p>Trash is empty.</p>}
+                {trash.map((t) => (
+                  <button
+                    className="ui tool"
+                    key={t.id}
+                    onClick={() => send({ type: 'restore', id: t.id })}
+                  >
+                    <span>{t.title}</span>
+                    <small>
+                      Expires {new Date(t.expires).toLocaleDateString()}
+                    </small>
+                  </button>
+                ))}
+                {!!drafts.length && (
+                  <>
+                    <p>
+                      Unsaved drafts on this device. Download a copy to review
+                      it separately.
+                    </p>
+                    {drafts.map((d) => (
+                      <button
+                        className="ui tool"
+                        key={d.key}
+                        onClick={() => download(d.text, d.title)}
+                      >
+                        <span>Download {d.title}</span>
+                        <small>{new Date(d.time).toLocaleString()}</small>
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
+            )}
+          </dialog>
+        )
+      )}
+    </>
+  )
+}

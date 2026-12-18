@@ -45,13 +45,75 @@ export const hoverInfo = z
     range: range.optional(),
   })
   .nullable()
+const counter = z.string().regex(/^(0|[1-9]\d{0,18})$/)
+const title = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .refine((s) => s.isWellFormed() && !/[\p{Cc}]/u.test(s))
+export const credentials = z.strictObject({
+  client: z.uuid(),
+  generation: counter,
+})
+export type Credentials = z.infer<typeof credentials>
+const tab = z.object({
+  id: z.uuid(),
+  title,
+  pinned: z.boolean(),
+  digest: counter,
+})
+const board = z.object({
+  active: z.uuid(),
+  revision: counter,
+  generation: counter,
+  writer: z.boolean(),
+  tabs: z.array(tab).min(1),
+  trash: z.array(tab.extend({ expires: z.string() })),
+})
+export type Board = z.infer<typeof board>
+const target = z.object({ id: z.uuid() })
+const action = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('new') }),
+  target.extend({ type: z.literal('select') }).strict(),
+  target.extend({ type: z.literal('duplicate'), text: worksheet }).strict(),
+  target.extend({ type: z.literal('rename'), title }).strict(),
+  target.extend({ type: z.literal('pin'), pinned: z.boolean() }).strict(),
+  target.extend({ type: z.literal('move'), position: index }).strict(),
+  target.extend({ type: z.literal('close'), digest: counter }).strict(),
+  target.extend({ type: z.literal('restore') }).strict(),
+])
+export type Action = z.infer<typeof action>
 export const requests = {
+  access: z.discriminatedUnion('mode', [
+    z.strictObject({ mode: z.literal('open'), client: z.uuid() }),
+    z.strictObject({
+      mode: z.literal('take'),
+      client: z.uuid(),
+      generation: counter,
+    }),
+    z.strictObject({
+      mode: z.literal('renew'),
+      client: z.uuid(),
+      generation: counter,
+    }),
+    z.strictObject({
+      mode: z.literal('release'),
+      client: z.uuid(),
+      generation: counter,
+    }),
+  ]),
+  read: target.strict(),
+  change: z.strictObject({ revision: counter, action, auth: credentials }),
   load: empty,
   status: empty,
   restart: empty,
   history: empty,
   revision: z.strictObject({ name: z.string() }),
   save: z.strictObject({
+    id: z.uuid().optional(),
+    auth: credentials.optional(),
+    edited: z.boolean().optional(),
     base: z.string(),
     text: worksheet,
     kind: saveKind.optional(),
@@ -67,7 +129,11 @@ export const requests = {
 }
 export type Route = keyof typeof requests
 export const responses = {
+  access: board,
+  change: board,
+  read: z.object({ text: worksheet, digest: counter }),
   load: status.extend({
+    id: z.uuid().optional(),
     storage: z.enum(['file', 'postgres', 'temporary']).optional(),
     text: worksheet,
     mathlib: z.enum(['ready', 'missing', 'damaged']).optional(),

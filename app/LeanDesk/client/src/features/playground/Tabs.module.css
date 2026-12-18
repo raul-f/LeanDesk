@@ -1,0 +1,104 @@
+.strip,
+.list,
+.tools,
+.reader {
+  display: flex;
+  align-items: center;
+}
+.strip {
+  gap: 8px;
+  margin: 0 0 10px;
+  min-width: 0;
+}
+.list {
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 3px;
+  min-width: 0;
+}
+.strip button.tab {
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  padding: 8px 14px;
+  font-size: 0.89rem;
+  flex: none;
+  color: var(--soft);
+  background: var(--card);
+}
+.tab span,
+.actions span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(34vw, 15rem);
+}
+.strip button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--tint);
+  font-weight: 600;
+}
+.tools {
+  gap: 4px;
+  flex: none;
+}
+.tools button:global(.ui) {
+  width: 34px;
+  height: 34px;
+  color: var(--soft);
+  font-size: 0.9rem;
+}
+.tools button:first-child {
+  font-size: 1.5rem;
+  color: var(--accent);
+}
+.reader {
+  gap: 12px;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: var(--tint);
+  border-radius: 10px;
+  margin-bottom: 12px;
+  color: var(--accent);
+  font-size: 0.94rem;
+}
+.reader button {
+  flex: none;
+}
+dialog.modal {
+  width: min(92vw, 385px);
+  padding: 22px;
+  max-height: 85dvh;
+}
+.modal h2 {
+  margin: 0;
+  font-size: 1.24rem;
+}
+.actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 12px;
+}
+.actions button:global(.ui) {
+  justify-content: space-between;
+  text-align: left;
+  padding: 10px 12px;
+  font-size: 0.95rem;
+}
+.actions kbd {
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--soft);
+}
+.modal input {
+  display: block;
+  margin: 18px 0;
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  padding: 10px;
+}

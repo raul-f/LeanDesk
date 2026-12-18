@@ -1,6 +1,6 @@
-# Learning Lean · LeanDesk 0.7.0-alpha.2
+# Learning Lean · LeanDesk 0.7.0-alpha.3
 
-One private Playground with PostgreSQL persistence, Folio, Goal, Trace and optional Mathlib. Keep one editing tab open until the lease and takeover controls arrive. Only open Lean code you trust.
+One private Playground with PostgreSQL persistence, Folio, Goal, Trace and optional Mathlib. Open multiple worksheets in one editing window. Other local windows can read saved copies or take over. Only open Lean code you trust.
 
 [Release status](APP_STATUS.md) · [Docker and Windows setup](DOCKER.md) · [Design](DESIGN-0.7.md) · [Architecture](ARCHITECTURE.md)
 
@@ -46,6 +46,23 @@ For the whole library, replace the import with `import Mathlib`. Expect a longer
 The native installer uses `%LOCALAPPDATA%\LeanDesk\env` on Windows and `$XDG_DATA_HOME/LeanDesk/env` (normally `~/.local/share/LeanDesk/env`) on Linux. For another location, set `$env:LEANDESK_ENV_DIR = 'D:\LeanDesk-env'` before setup and every native launch. Choose a short absolute path outside your repository and worksheet data. Lake stores absolute paths, so install again after a move.
 
 If installation fails, review the first error and retry after correcting it. Run only one installer at a time. A normal rerun reuses a prepared environment. For damaged files run `npm.cmd run mathlib -- --repair`, allow space for another installation and use **Restart Lean** after success. Refresh after saving if the picker still offers setup or repair. The previous installation stays on disk. Keep your worksheet backups separate.
+
+## Working with worksheets
+
+Use **+** for a new blank worksheet, **•••** for worksheet actions and **×** to close the selected worksheet. Rename, duplicate and move worksheets through the actions menu. Duplicate copies the text currently in the editor, including pending edits. Pinning prevents closure. Selecting a worksheet requests an immediate save of the old one. A dot marks a tab with pending work or a conflict. Wait for every dot to clear before exiting.
+
+| Action | Shortcut |
+|---|---|
+| New, duplicate | Alt+N, Alt+J |
+| Pin or unpin | Alt+P |
+| Previous, next | Alt+Up, Alt+Down |
+| Close, reopen last edited worksheet closed | Alt+W, Alt+R |
+
+Edited worksheets stay in **Trash** for seven days, even if you erased all the text. Untouched blank worksheets are discarded. Closing the final worksheet creates a blank replacement. Restore from Trash to resume the same worksheet. Browser drafts for closed or missing worksheets can be downloaded separately from Trash on the original device.
+
+A second browser tab opens read-only while an editor is active. It can inspect saved worksheets and download them. Refresh to see changes. **Take over** transfers editing and live Lean checking to that tab. Save first when possible. The previous editor becomes read-only when it detects the transfer. Its pending writes are rejected and unacknowledged drafts stay in that browser profile. Check History on the original device before discarding any drafts. If the previous editor vanished, its lease expires after 30 seconds without renewal. Refresh or explicitly take over.
+
+Switching worksheets keeps cursor, scroll and undo state in memory. Reloading resumes saved tabs, order, pins and selection. Only the active worksheet is checked in this increment.
 
 ## Saving and recovery
 

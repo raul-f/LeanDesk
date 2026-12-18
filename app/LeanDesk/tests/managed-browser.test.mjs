@@ -94,4 +94,176 @@ test('managed browser sessions', async (t) => {
       await expect(page.getByLabel('Revision preview')).toHaveValue(example)
     },
   )
+  const button = (page, name) => page.getByRole('button', { name, exact: true })
+  const editor = (page) => page.getByRole('textbox', { name: 'Lean worksheet' })
+  const menu = async (page, name) => {
+    await button(page, 'Worksheet actions').click()
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: new RegExp('^' + name) })
+      .click()
+  }
+  const selected = async (page, name) =>
+    expect(button(page, name)).toHaveAttribute('aria-pressed', 'true')
+  await t.test(
+    'switch with delayed save, independent undo, pin, rename, order, refresh and restore',
+    async (t) => {
+      const { config } = await cluster(t)
+      const { page, port, edit } = await launch(t, config)
+      await selected(page, 'Worksheet 1')
+      const { post, opening } = await connect(port)
+      await edit('-- seed')
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      await menu(page, 'Duplicate')
+      await selected(page, 'Worksheet 1 copy')
+      await menu(page, 'Rename')
+      await page.getByLabel('Worksheet title').fill('Linear maps')
+      await button(page, 'Rename').click()
+      await selected(page, 'Linear maps')
+      await menu(page, 'Pin')
+      await expect(button(page, 'Close worksheet')).toBeDisabled()
+      await menu(page, 'Move left')
+      await expect(
+        page
+          .getByRole('group', { name: 'Worksheets' })
+          .getByRole('button')
+          .first(),
+      ).toHaveAccessibleName('Linear maps')
+      const held = { seen: false },
+        allow = Promise.withResolvers()
+      await page.route(
+        '**/api/save',
+        async (route) => {
+          held.seen = true
+          await allow.promise
+          await route.continue()
+        },
+        { times: 1 },
+      )
+      await editor(page).focus()
+      await page.keyboard.press('Control+a')
+      await page.keyboard.insertText('independent')
+      await button(page, 'Worksheet 1').click()
+      await selected(page, 'Worksheet 1')
+      await expect.poll(() => held.seen).toBe(true)
+      await expect(page.locator('#code .view-lines')).toContainText('seed')
+      await edit('-- original')
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      allow.resolve()
+      await expect
+        .poll(async () => (await post('read', { id: opening.id })).text)
+        .toBe('-- original')
+      await expect(page.locator('[aria-label="Unsaved"]')).toHaveCount(0)
+      await button(page, 'Linear maps').click()
+      await selected(page, 'Linear maps')
+      await expect(page.locator('#code .view-lines')).toContainText(
+        'independent',
+      )
+      await page.keyboard.press('Control+z')
+      await expect(page.locator('#code .view-lines')).toContainText('seed')
+      await page.keyboard.press('Control+y')
+      await expect(page.locator('#code .view-lines')).toContainText(
+        'independent',
+      )
+      await page.keyboard.press('Control+s')
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      await page.reload()
+      await selected(page, 'Linear maps')
+      await expect(button(page, 'Close worksheet')).toBeDisabled()
+      await expect(page.locator('#code .view-lines')).toContainText(
+        'independent',
+      )
+      await menu(page, 'Unpin')
+      await button(page, 'Close worksheet').click()
+      await selected(page, 'Worksheet 1')
+      await expect(page.locator('#code .view-lines')).toContainText('original')
+      await menu(page, 'Reopen closed')
+      await selected(page, 'Linear maps')
+      await expect(page.locator('#code .view-lines')).toContainText(
+        'independent',
+      )
+      await button(page, 'New worksheet').click()
+      await selected(page, 'Worksheet 2')
+      await button(page, 'Close worksheet').click()
+      await selected(page, 'Linear maps')
+      // An unsaved copy can outlive its tab on a different device.
+      await page.evaluate((workspace) => {
+        localStorage.setItem(
+          'desk.draft.' +
+            workspace +
+            '.' +
+            crypto.randomUUID() +
+            '.' +
+            crypto.randomUUID(),
+          JSON.stringify({ text: '-- stranded', base: '0', time: Date.now() }),
+        )
+      }, opening.workspace)
+      await menu(page, 'Trash')
+      const download = page.waitForEvent('download')
+      await page
+        .getByRole('button', { name: /Download Closed worksheet/ })
+        .click()
+      assert.equal(
+        (await download).suggestedFilename(),
+        'Closed worksheet.lean',
+      )
+    },
+  )
+  await t.test(
+    'reader cannot edit or control Lean, takeover fences delayed save and preserves recovery',
+    async (t) => {
+      const { config } = await cluster(t)
+      const { page, port, edit, url } = await launch(t, config)
+      const { post, opening } = await connect(port)
+      await edit('-- saved')
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      const second = await browser.newPage()
+      t.after(() => second.close())
+      await second.goto(url)
+      await expect(button(second, 'Take over')).toBeVisible()
+      await expect(button(second, 'Restart Lean')).toBeDisabled()
+      await expect(button(second, 'New worksheet')).toHaveCount(0)
+      await editor(second).focus()
+      await second.keyboard.insertText('not allowed')
+      await expect(second.locator('#code .view-lines')).not.toContainText(
+        'allowed',
+      )
+      await post('restart', {}, 409)
+      await post('sync', { text: '-- denied' }, 409)
+      await post('save', { base: '1', id: opening.id, text: '-- denied' }, 409)
+      const held = { seen: false },
+        allow = Promise.withResolvers()
+      await page.route(
+        '**/api/save',
+        async (route) => {
+          held.seen = true
+          await allow.promise
+          await route.continue()
+        },
+        { times: 1 },
+      )
+      await edit('-- draft')
+      await expect.poll(() => held.seen).toBe(true)
+      await button(second, 'Take over').click()
+      await button(second, 'Take over editing').click()
+      await expect(button(second, 'New worksheet')).toBeVisible()
+      const rejected = page.waitForResponse((r) =>
+        r.url().endsWith('/api/save'),
+      )
+      allow.resolve()
+      assert.equal((await rejected).status(), 409)
+      await expect(button(page, 'Take over')).toBeVisible({ timeout: 10000 })
+      await expect(page.locator('#code .view-lines')).toContainText('draft')
+      await editor(second).focus()
+      await second.keyboard.press('Control+a')
+      await second.keyboard.insertText('-- newer')
+      await second.keyboard.press('Control+s')
+      await expect(second.getByText('Saved', { exact: true })).toBeVisible()
+      assert.equal((await post('load')).text, '-- newer')
+      await button(page, 'Take over').click()
+      await button(page, 'Take over editing').click()
+      await expect(page.getByLabel('Revision preview')).toHaveValue('-- draft')
+      assert.equal((await post('load')).text, '-- newer')
+    },
+  )
 })

@@ -70,3 +70,29 @@ it('accepts only known workspace environments and no client-supplied project pat
     expect(requests.sync.safeParse(body).success).toBe(false)
   }
 })
+
+it('validates managed actions, immutable identities and decimal generations', () => {
+  const id = crypto.randomUUID()
+  const auth = { client: crypto.randomUUID(), generation: '8' }
+  const valid = (action: unknown) =>
+    requests.change.safeParse({ auth, revision: '3', action }).success
+  expect(valid({ type: 'rename', id, title: 'α → β' })).toBe(true)
+  for (const action of [
+    { type: 'move', id, position: -1 },
+    { type: 'pin', id, pinned: 'no' },
+    { type: 'rename', id, title: '    ' },
+    { type: 'rename', id, title: 'bad\nname' },
+    { type: 'close', id },
+    { type: 'new', id },
+    { type: 'duplicate', id, text: '\r' },
+    { type: 'select', id: 'Worksheet 1' },
+  ])
+    expect(valid(action)).toBe(false)
+  expect(
+    requests.access.safeParse({ mode: 'take', client: auth.client }).success,
+  ).toBe(false)
+  expect(
+    requests.access.safeParse({ mode: 'take', ...auth, generation: '01' })
+      .success,
+  ).toBe(false)
+})

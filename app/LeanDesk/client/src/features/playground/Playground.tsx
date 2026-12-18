@@ -7,14 +7,16 @@ import { Timeline, useTrace } from '../trace/Timeline'
 import { usePref } from '../../hooks/usePref'
 import { preference } from '../../services/preferences'
 import { warning } from '../../services/session'
+import { Tabs } from './Tabs'
 import type { useWorksheet } from './useWorksheet'
 
-function download(text: string) {
+function download(text: string, title = 'Workspace') {
   const a = document.createElement('a')
   const uri = URL.createObjectURL(
     new Blob([text], { type: 'text/plain;charset=utf-8' }),
   )
-  a.download = 'Workspace.lean'
+  a.download =
+    title.replace(/[\\/:*?"<>|]/g, '_').replace(/\.lean$/i, '') + '.lean'
   a.href = uri
   a.click()
   setTimeout(() => URL.revokeObjectURL(uri), 5000)
@@ -28,6 +30,9 @@ export function Playground({
   manualCopy: (text: string) => void
 }) {
   const { box, session, v, history, setHistory, fatal } = worksheet
+  const tab = v.board?.tabs.find((t) => t.id === v.board?.active)
+  const reader = v.board && !v.board.writer
+  const name = tab?.title ?? 'Workspace.lean'
   const temporary = v.storage === 'temporary'
   const postgres = v.storage === 'postgres'
   const reloadAction = postgres ? 'Reload saved copy' : 'Reload disk copy'
@@ -44,7 +49,9 @@ export function Playground({
     if (!session.current || !v.step || pending) return
     const text = [
       v.engine +
-        ' · Practice/Workspace.lean · line ' +
+        ' · ' +
+        (tab ? name : 'Practice/Workspace.lean') +
+        ' · line ' +
         (v.point.line + 1) +
         ', column ' +
         (v.point.character + 1),
@@ -102,7 +109,7 @@ export function Playground({
     <>
       <main>
         <div className="spread row workspace">
-          <h1>Proof workspace</h1>
+          <h1>{postgres ? 'Playground' : 'Proof workspace'}</h1>
           <div className="row status">
             <span
               aria-live="polite"
@@ -112,17 +119,19 @@ export function Playground({
             >
               <span className="dot" />
               {v.engine} ·{' '}
-              {fatal
-                ? 'Unavailable'
-                : v.problem
-                  ? 'Check paused'
-                  : ready
-                    ? 'Connected'
-                    : 'Checking…'}
+              {reader
+                ? 'Read-only'
+                : fatal
+                  ? 'Unavailable'
+                  : v.problem
+                    ? 'Check paused'
+                    : ready
+                      ? 'Connected'
+                      : 'Checking…'}
             </span>
             <button
               className="ui tool"
-              disabled={!session.current}
+              disabled={!session.current || reader}
               onClick={() => session.current?.restart()}
             >
               <I n="restart" />
@@ -130,6 +139,7 @@ export function Playground({
             </button>
           </div>
         </div>
+        {v.board && <Tabs worksheet={worksheet} download={download} />}
         {temporary && (
           <div className="banner" role="status">
             Temporary worksheet. Download your work before closing or reloading.
@@ -162,7 +172,9 @@ export function Playground({
             <div className="bar">
               <strong>
                 <I n="file" />
-                Workspace.lean
+                <span className="sheetTitle" title={name}>
+                  {name}
+                </span>
               </strong>
               <div className="row">
                 <button
@@ -175,7 +187,9 @@ export function Playground({
                 <button
                   className="ui tool"
                   disabled={!session.current}
-                  onClick={() => download(session.current!.ed.getValue())}
+                  onClick={() =>
+                    download(session.current!.ed.getValue(), tab?.title)
+                  }
                 >
                   <I n="save" />
                   Download
@@ -188,7 +202,7 @@ export function Playground({
                 aria-live="polite"
                 className={temporary || v.dirty || v.conflict ? 'alarm' : 'ok'}
               >
-                {v.saved}
+                {reader ? (v.dirty ? 'Unsaved draft' : 'Read-only') : v.saved}
               </small>
               <small>{position(v.point)}</small>
             </div>
@@ -250,11 +264,13 @@ export function Playground({
                   />
                 ) : !ready ? (
                   <p className="muted">
-                    {fatal || v.problem
-                      ? 'No current proof state.'
-                      : warming
-                        ? 'Loading the Mathlib environment… You can keep editing.'
-                        : 'Checking the current position…'}
+                    {reader
+                      ? 'Take over editing to check this worksheet.'
+                      : fatal || v.problem
+                        ? 'No current proof state.'
+                        : warming
+                          ? 'Loading the Mathlib environment… You can keep editing.'
+                          : 'Checking the current position…'}
                   </p>
                 ) : (
                   <Goal goals={v.step!.goals} plain={plain} />
@@ -360,7 +376,8 @@ export function Playground({
       {history && session.current && (
         <History
           session={session.current}
-          locked={v.dirty || v.conflict}
+          readOnly={!!reader}
+          locked={!!reader || v.dirty || v.conflict}
           download={download}
           close={() => setHistory(false)}
         />

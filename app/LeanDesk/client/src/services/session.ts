@@ -1,17 +1,27 @@
-import { create, mark } from '../features/editor/editor'
+import { create, mark, modelFor, type Ed } from '../features/editor/editor'
 import { attachHover } from '../features/editor/hover'
-import type { Environment, Output, Point } from '@leandesk/shared'
-import { api, Conflict } from './api'
+import type {
+  Action,
+  Board,
+  Environment,
+  Output,
+  Point,
+} from '@leandesk/shared'
+import { api, Conflict, explain, setWriter } from './api'
 import { tabHistory } from './tabHistory'
 import { startChecking, type CheckState } from './checking'
 import { openDocument, type SaveState } from './document'
-import type { Draft } from './drafts'
+import { openDrafts, type Draft } from './drafts'
 
 export type View = CheckState &
   SaveState & {
     mathlib: NonNullable<Output<'load'>['mathlib']>
     container: boolean
     storage: NonNullable<Output<'load'>['storage']>
+    board?: Board
+    pending?: boolean
+    tabError?: string
+    unsaved?: string[]
     databaseWarning: string
   }
 export const initial: View = {
@@ -39,12 +49,28 @@ export function warning(storage: string, problem: string) {
     return storage
   return [storage, problem].filter(Boolean).join(' ')
 }
+type Slot = {
+  doc: ReturnType<typeof openDocument>
+  history?: ReturnType<typeof tabHistory>
+  model: ReturnType<typeof modelFor>
+  position?: ReturnType<Ed['saveViewState']>
+  state: SaveState
+}
 export function start(
   el: HTMLElement,
   first: Output<'load'>,
   update: (v: View) => void,
+  managed?: { board: Board; client: string; review: () => void },
 ) {
+  let board = managed?.board
+  const auth =
+    managed && board?.writer
+      ? { client: managed.client, generation: board.generation }
+      : undefined
+  if (managed) setWriter(auth)
+  let active = board?.active ?? ''
   let view: View = {
+    board,
     ...initial,
     engine: first.engine,
     mathlib: first.mathlib ?? 'missing',
@@ -59,10 +85,50 @@ export function start(
     update(view)
   }
 
-  const history =
-    first.storage === 'postgres' ? tabHistory(first.workspace) : undefined
-  const doc = openDocument(first, (body) => api('save', body), emit, history)
-  const ed = create(el, doc.text, () => void doc.save('manual'))
+  const slots = new Map<string, Slot>()
+  const writable = () => !board || board.writer
+  function publish() {
+    if (!board) return
+    const unsaved = Array.from(slots)
+      .filter(([, slot]) => slot.state.dirty || slot.state.conflict)
+      .map(([id]) => id)
+    emit({ board: { ...board, active }, unsaved })
+  }
+  function bind(id: string, data: { text: string; digest: string }) {
+    const workspace = id ? first.workspace + '.' + id : first.workspace
+    const history = id ? tabHistory(workspace) : undefined
+    const state: SaveState = {
+      saved: '',
+      dirty: false,
+      storageError: '',
+      recovery: 0,
+      conflict: false,
+    }
+    const doc = openDocument(
+      { ...first, ...data, workspace },
+      (body) => {
+        if (!writable()) throw new Conflict('This Playground is read-only.')
+        return api('save', id ? { ...body, id, auth, edited: true } : body)
+      },
+      (patch) => {
+        Object.assign(state, patch)
+        if (active === id) emit(patch)
+        if (slots.has(id)) publish()
+      },
+      history,
+      !!id,
+      !writable(),
+    )
+    return { doc, history, state }
+  }
+  const opened = bind(active, first)
+  let doc = opened.doc
+  const ed = create(el, doc.text, () => {
+    if (writable()) void doc.save('manual')
+  })
+  const current = () => slots.get(active)!
+  slots.set(active, { ...opened, model: ed.getModel()! })
+  if (board) ed.updateOptions({ readOnly: !board.writer })
   const pos = (): Point => {
     const p = ed.getPosition()!
     return { line: p.lineNumber - 1, character: p.column - 1 }
@@ -83,7 +149,10 @@ export function start(
     },
     emit,
     () => view,
-    doc.conflict,
+    (error) => {
+      if (!board) doc.conflict(error)
+      else void pulse()
+    },
   )
   attachHover(ed, lean.current)
   const disk = first.text
@@ -94,61 +163,229 @@ export function start(
     jump({ line: 6, character: disk.split('\n')[6].length })
   else ed.focus()
 
+  let changing = false
   ed.onDidChangeModelContent(() => {
+    if (changing || !writable()) return
     doc.edit(ed.getValue())
     lean.sync(175)
   })
-  ed.onDidChangeCursorPosition(lean.cursor)
+  ed.onDidChangeCursorPosition(() => {
+    if (changing) return
+    if (writable()) lean.cursor()
+    else emit({ point: pos() })
+  })
   function beforeUnload(e: BeforeUnloadEvent) {
-    if (doc.busy) {
+    if ([...slots.values()].some((slot) => slot.doc.busy)) {
       e.preventDefault()
       e.returnValue = true
     }
   }
   window.addEventListener('beforeunload', beforeUnload)
-  // One status request drives two independent checks. A newer Lean sync
-  // invalidates the engine observation but not the storage observation.
-  const ticker = window.setInterval(async () => {
-    if (beat || view.conflict) return
+  function readOnly() {
+    lean.dispose()
+    mark(ed, [])
+    ed.updateOptions({ readOnly: true })
+    emit({
+      step: undefined,
+      checking: '',
+      problem: '',
+      messages: [],
+      point: pos(),
+    })
+  }
+  function release() {
+    if (auth && board?.writer)
+      void api('access', { mode: 'release', ...auth }).catch(() => {})
+  }
+  window.addEventListener('pagehide', release)
+  function show(id: string) {
+    if (id === active) return
+    const previous = current()
+    previous.position = ed.saveViewState()
+    if (writable() && previous.doc.busy) void previous.doc.save('manual')
+    active = id
+    const slot = current()
+    doc = slot.doc
+    changing = true
+    ed.setModel(slot.model)
+    if (slot.position) ed.restoreViewState(slot.position)
+    changing = false
+    emit({ ...slot.state, step: undefined, messages: [], point: pos() })
+    if (writable()) lean.sync()
+    else mark(ed, [])
+    publish()
+    ed.focus()
+    if (doc.drafts.length && writable()) managed?.review()
+  }
+  async function fetchSlot(id: string) {
+    if (slots.has(id)) return
+    const data = await api('read', { id })
+    if (disposed) return
+    slots.set(id, { ...bind(id, data), model: modelFor(data.text) })
+  }
+  let pending = false,
+    retrySelection = false
+  async function change(action: Action) {
+    if (!board || pending || disposed) return
+    if (!board.tabs.some((t) => t.id === active)) return
+    const selecting = action.type === 'select'
+    if (!selecting && !board.writer) return
+    pending = true
+    emit({ pending: true, tabError: '' })
+    try {
+      if (action.type === 'select') {
+        if (board.writer && action.id !== active && doc.busy)
+          void doc.save('manual')
+        await fetchSlot(action.id)
+        if (disposed) return
+        show(action.id)
+        if (!board.writer) return
+        retrySelection = true
+      }
+      if (!auth || !board.writer) return
+      if (action.type === 'close') {
+        if (action.id !== active || current().state.conflict)
+          throw Error('Resolve the worksheet conflict before closing.')
+        ed.updateOptions({ readOnly: true })
+        await doc.save('manual')
+        if (doc.locked)
+          throw Error('Wait for Saved before closing this worksheet.')
+        action = { ...action, digest: doc.base }
+      }
+      if (disposed || !board.writer) return
+      const result = await api('change', {
+        auth,
+        revision: board.revision,
+        action,
+      })
+      if (disposed || !board.writer) return
+      retrySelection = false
+      await fetchSlot(result.active)
+      if (disposed || !board.writer) return
+      board = result
+      show(result.active)
+      if (action.type === 'close') {
+        const closed = slots.get(action.id)
+        closed?.doc.dispose()
+        closed?.model.dispose()
+        slots.delete(action.id)
+      }
+      publish()
+    } catch (e) {
+      if (e instanceof Conflict) retrySelection = false
+      emit({ tabError: explain(e) })
+    } finally {
+      if (!disposed && action.type === 'close')
+        ed.updateOptions({ readOnly: !writable() })
+      pending = false
+      emit({ pending: false })
+    }
+  }
+  async function pulse() {
+    if (disposed || beat || !writable() || (!board && view.conflict)) return
     beat = true
-    const previous = doc.base
+    const observed = doc,
+      previous = doc.base,
+      id = active
     const { signal } = lean.current()
     try {
+      if (board && auth) {
+        const latest = await api('access', { mode: 'renew', ...auth })
+        if (disposed) return
+        if (!latest.writer) {
+          board = { ...board, writer: false, generation: latest.generation }
+          setWriter()
+          for (const slot of slots.values()) slot.doc.dispose()
+          readOnly()
+          publish()
+          emit({
+            databaseWarning: '',
+            tabError:
+              'Editing rights changed. This copy is frozen. Download any unsaved text or review it in History after reloading.',
+          })
+          return
+        }
+        if (!pending) {
+          if (BigInt(latest.revision) > BigInt(board.revision)) {
+            // If the structural reply was lost, never replay a create or close.
+            retrySelection = false
+            emit({
+              tabError:
+                'Worksheet list changed. Refresh to load the latest tabs.',
+            })
+          } else if (retrySelection) void change({ type: 'select', id: active })
+        }
+        const row = latest.tabs.find((t) => t.id === id)
+        if (row) observed.observe(previous, row.digest)
+      }
       const status = await api('status')
       if (disposed) return
       const databaseWarning = status.storageOffline
         ? 'PostgreSQL unavailable. Keep this tab open or download your work.'
         : ''
       if (databaseWarning !== view.databaseWarning) emit({ databaseWarning })
-      if (!status.storageOffline) doc.observe(previous, status.digest)
+      if (!board && !status.storageOffline)
+        observed.observe(previous, status.digest)
       if (!signal.aborted && !view.conflict) lean.observe(status)
     } catch (e) {
       if (disposed) return
-      if (e instanceof Conflict) doc.conflict(e)
+      if (board)
+        emit({
+          databaseWarning:
+            explain(e) + ' Keep this tab open or download your work.',
+        })
+      else if (e instanceof Conflict) observed.conflict(e)
       else if (!signal.aborted) lean.offline(e)
     } finally {
       beat = false
     }
-  }, 2200)
-  lean.sync()
+  }
+  const ticker = window.setInterval(pulse, 2200)
+  if (writable()) lean.sync()
+  else readOnly()
   return {
     ed,
-    history: history?.list ?? (() => api('history')),
+    change,
+    // A different writer can close an untouched worksheet while this device
+    // has unacknowledged text. Keep those drafts downloadable by identity.
+    detachedDrafts() {
+      if (!board?.writer) return []
+      const prefix = first.workspace + '.'
+      const open = new Set(board.tabs.map((t) => t.id))
+      return openDrafts(first.workspace, undefined, () =>
+        emit({ tabError: 'Some browser drafts could not be read.' }),
+      ).drafts.flatMap((d) => {
+        const id = d.key.slice(('desk.draft.' + prefix).length).split('.')[0]
+        if (open.has(id)) return []
+        const title =
+          board?.trash.find((t) => t.id === id)?.title ?? 'Closed worksheet'
+        return [{ ...d, title }]
+      })
+    },
+    history: () => current().history?.list() ?? api('history'),
     revision: (name: string, signal: AbortSignal) =>
-      history?.revision(name) ?? api('revision', { name }, signal),
+      current().history?.revision(name) ?? api('revision', { name }, signal),
     jump,
-    drafts: doc.drafts,
-    forget: doc.forget,
+    get drafts() {
+      return doc.drafts
+    },
+    forget: (draft: Draft) => {
+      if (writable()) doc.forget(draft)
+    },
     dispose() {
       disposed = true
       clearInterval(ticker)
       window.removeEventListener('beforeunload', beforeUnload)
       lean.dispose()
-      doc.dispose()
+      window.removeEventListener('pagehide', release)
       ed.dispose()
+      for (const slot of slots.values()) {
+        slot.doc.dispose()
+        slot.model?.dispose()
+      }
     },
     restore(text: string, draft?: Draft) {
-      if (doc.locked) return false
+      if (!writable() || doc.locked) return false
       ed.pushUndoStop()
       ed.executeEdits('history', [
         { range: ed.getModel()!.getFullModelRange(), text },
@@ -158,9 +395,11 @@ export function start(
       return true
     },
     selectEnvironment(name: Environment) {
-      if (lean.selectEnvironment(name)) ed.focus()
+      if (writable() && lean.selectEnvironment(name)) ed.focus()
     },
-    restart: lean.restart,
+    restart: () => {
+      if (writable()) return lean.restart()
+    },
     reload() {
       emit({ dirty: false })
       location.reload()

@@ -166,10 +166,15 @@ export function mark(ed: Ed, msgs: Msg[]) {
     })),
   )
 }
+export function modelFor(value: string) {
+  const model = m.editor.createModel(value, 'lean4')
+  model.setEOL(m.editor.EndOfLineSequence.LF)
+  model.updateOptions({ tabSize: 2, insertSpaces: true })
+  return model
+}
 export function create(el: HTMLElement, value: string, save: () => void) {
   const ed = m.editor.create(el, {
-    value,
-    language: 'lean4',
+    model: modelFor(value),
     ariaLabel: 'Lean worksheet',
     fontFamily: 'Source, Consolas, monospace',
     fontSize: 17,
@@ -200,8 +205,7 @@ export function create(el: HTMLElement, value: string, save: () => void) {
     },
     fixedOverflowWidgets: true,
   })
-  const model = ed.getModel()!
-  model.setEOL(m.editor.EndOfLineSequence.LF)
+
   ed.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, save)
   // Dispatch slash by its actual character, including layouts where slash is
   // on IntlRo or requires Shift. Capture before Monaco's US-keycode lookup
@@ -229,7 +233,8 @@ export function create(el: HTMLElement, value: string, save: () => void) {
   ed.onKeyDown((e) => {
     if (e.keyCode !== m.KeyCode.Tab && e.keyCode !== m.KeyCode.Space) return
     if (e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return
-    const a = abbreviation(model, ed.getPosition()!)
+    if (ed.getOption(m.editor.EditorOption.readOnly)) return
+    const a = abbreviation(ed.getModel()!, ed.getPosition()!)
     if (!a || !Object.hasOwn(table, a.key)) return
     e.preventDefault()
     e.stopPropagation()

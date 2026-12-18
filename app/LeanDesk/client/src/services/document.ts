@@ -17,6 +17,8 @@ export function openDocument(
   write: (body: Input<'save'>) => Promise<Output<'save'>>,
   update: (patch: Partial<SaveState>) => void,
   history?: ReturnType<typeof tabHistory>,
+  managed = false,
+  readOnly = false,
 ) {
   const temporary = first.storage === 'temporary'
   let text = first.text,
@@ -39,10 +41,15 @@ export function openDocument(
     update(view)
   }
   let warning = ''
-  const recovery = openDrafts(first.workspace, disk, () => {
-    warning = 'Browser recovery unavailable. Keep a downloaded copy.'
-    if (!view.conflict) emit({ storageError: warning })
-  })
+  const recovery = openDrafts(
+    first.workspace,
+    disk,
+    () => {
+      warning = 'Browser recovery unavailable. Keep a downloaded copy.'
+      if (!view.conflict) emit({ storageError: warning })
+    },
+    readOnly,
+  )
   const { drafts } = recovery
   function forget(draft: Draft) {
     recovery.forget(draft)
@@ -79,7 +86,7 @@ export function openDocument(
     const snapshot = text
     saving = true
     try {
-      if (snapshot !== disk || uncertain) {
+      if (snapshot !== disk || uncertain || (managed && view.dirty)) {
         emit({ saved: 'Saving…' })
         const r = await write({ text: snapshot, base, kind: intent })
         if (disposed || view.conflict) return

@@ -152,6 +152,7 @@ export function startChecking(
       const view = state()
       if (
         disconnected ||
+        (!token && !view.problem && view.checking === 'Check incomplete.') ||
         (!s.online && !!view.problem) ||
         (token && (!s.online || s.generation !== generation))
       ) {

@@ -698,3 +698,24 @@ button.ui.tool.primary:hover:not(:disabled) {
   font-size: 0.9rem;
   margin: 8px 0;
 }
+.sheetTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(24vw, 22rem);
+}
+.crumb,
+.editor .bar strong {
+  min-width: 0;
+}
+.editor .bar .row {
+  flex: none;
+}
+main:has([aria-label='Worksheets']) .workspace {
+  padding-block: 13px;
+}
+@media (min-width: 891px) {
+  main:has([aria-label='Worksheets']) .desk {
+    height: calc(100dvh - 276px);
+  }
+}

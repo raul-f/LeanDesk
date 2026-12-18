@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Pool, type PoolClient } from 'pg'
-import { worksheet } from '@leandesk/shared'
+import { playground } from './playground'
 import { app } from '../paths'
 import { sha } from '../digest'
 import { problem } from '../problem'
@@ -36,7 +36,7 @@ export function connectDatabase({ host, port, password }: Database) {
   return pool
 }
 
-const migrations = ['001_playground.sql']
+const migrations = ['001_playground.sql', '002_writer.sql']
 async function initialize(client: PoolClient) {
   // Serialize competing first launches. Never seed a second document on reopen.
   await client.query('SELECT pg_advisory_xact_lock(173108, 7)')
@@ -96,78 +96,16 @@ export async function openPostgres(pool: Pool): Promise<WorksheetStore> {
     client.release(broken)
   }
 
-  const { id, workspace } = active
-  const lost = () =>
-    problem(409, 'The active worksheet changed. Reload the Playground.')
-  const unavailable = () =>
-    problem(
-      503,
-      'PostgreSQL unavailable. Check Docker and the database service.',
-    )
-  const matches = `d.id=$1 AND d.workspace_id=$2 AND EXISTS (
-    SELECT 1 FROM playground_state s WHERE s.workspace_id=d.workspace_id AND s.active_document_id=d.id
-  )`
-  async function load() {
-    const result = await pool
-      .query<{
-        source: string
-        revision: string
-      }>('SELECT source, revision::text FROM documents d WHERE ' + matches, [id, workspace])
-      .catch(() => {
-        throw unavailable()
-      })
-    const row = result.rows[0]
-    if (!row) throw lost()
-    return { text: worksheet.parse(row.source), digest: row.revision }
-  }
+  const desk = playground(pool, active.workspace)
   return {
-    id: 'pg.' + workspace + '.' + id,
+    id: 'pg.' + active.workspace,
     storage: 'postgres',
-    async digest() {
-      const result = await pool
-        .query<{
-          revision: string
-        }>('SELECT revision::text FROM documents d WHERE ' + matches, [id, workspace])
-        .catch(() => {
-          throw unavailable()
-        })
-      if (!result.rows[0]) throw lost()
-      return result.rows[0].revision
+    playground: desk,
+    load: desk.load,
+    digest: desk.digest,
+    async save() {
+      throw problem(409, 'A worksheet and editing lease are required.')
     },
-    load,
-    async save(base, text) {
-      if (!/^(0|[1-9]\d{0,18})$/.test(base))
-        throw problem(400, 'Invalid document revision.')
-      if (!worksheet.safeParse(text).success)
-        throw problem(400, 'Invalid Lean source.')
-      // Both writes share one statement and commit together. A pending browser
-      // retry may already have committed exactly one revision ahead of its base.
-      const result = await pool
-        .query<{ revision: string }>(
-          `
-        WITH changed AS (
-          UPDATE documents d SET source=$3, revision=revision+1, updated_at=clock_timestamp()
-          WHERE ${matches} AND d.revision::text=$4 AND source IS DISTINCT FROM $3
-          RETURNING id, revision
-        )
-        UPDATE playground_worksheets t SET ever_edited=true FROM changed c
-          WHERE t.document_id=c.id RETURNING c.revision::text`,
-          [id, workspace, text, base],
-        )
-        .catch(() => {
-          throw unavailable()
-        })
-      if (result.rows[0]) return result.rows[0].revision
-      const current = await load()
-      if (
-        current.text === text &&
-        (current.digest === base ||
-          current.digest === String(BigInt(base) + 1n))
-      )
-        return current.digest
-      throw problem(409, 'Another client saved a different worksheet revision.')
-    },
-    // Managed history lives in the browser tab.
     history: () => [],
     revision() {
       throw problem(404, 'Open History in the current browser tab.')

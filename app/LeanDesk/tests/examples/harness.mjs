@@ -40,11 +40,19 @@ export function point(text, fragment) {
 
 export async function connect(
   port,
-  { close = false, loadTimeout = 320000 } = {},
+  { close = false, loadTimeout = 320000, writer = false } = {},
 ) {
   const url = 'http://127.0.0.1:' + port + '/api/'
-  let workspace
+  let workspace,
+    auth,
+    document,
+    renewed = Date.now()
   async function post(route, body = {}, status = 200) {
+    if (auth && route !== 'access' && Date.now() - renewed > 10000) {
+      renewed = Date.now()
+      const state = await post('access', { mode: 'renew', ...auth })
+      assert.equal(state.writer, true)
+    }
     const res = await fetch(url + route, {
       method: 'POST',
       headers: {
@@ -53,7 +61,12 @@ export async function connect(
         Origin: new URL(url).origin,
         ...(close ? { Connection: 'close' } : {}),
       },
-      body: JSON.stringify({ workspace, ...body }),
+      body: JSON.stringify({
+        workspace,
+        writer: auth,
+        ...(route === 'save' && auth ? { auth, id: document } : {}),
+        ...body,
+      }),
       signal: AbortSignal.timeout(route === 'load' ? loadTimeout : 320000),
     })
     const data = await res.json()
@@ -66,5 +79,17 @@ export async function connect(
   }
   const opening = await post('load')
   workspace = opening.workspace
-  return { post, opening }
+  if (writer && opening.storage === 'postgres') {
+    const client = crypto.randomUUID()
+    let state = await post('access', { mode: 'open', client })
+    if (!state.writer)
+      state = await post('access', {
+        mode: 'take',
+        client,
+        generation: state.generation,
+      })
+    auth = { client, generation: state.generation }
+    document = state.active
+  }
+  return { post, opening, auth }
 }

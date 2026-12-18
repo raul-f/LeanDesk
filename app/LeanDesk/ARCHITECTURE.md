@@ -1,13 +1,13 @@
-# LeanDesk 0.7.0-alpha.2 · Architecture
+# LeanDesk 0.7.0-alpha.3 · Architecture
 
-The app serves one trusted local worksheet. Run npm from the LeanDesk application directory. npm workspaces link three packages under one lockfile.
+The app serves one trusted local Playground. Run npm from the LeanDesk application directory. npm workspaces link three packages under one lockfile.
 
 | Directory | Responsibility |
 |---|---|
 | client | Vite, React and Monaco. App owns appearance, header and help. The Playground component composes the editor, Goal, Trace and History. Its useWorksheet hook owns opening and teardown. Shared Folio colors live in styles/tokens.css, and History and Trace use CSS Modules. |
 | client/src/services | session.ts binds Monaco and one status poll to document.ts (text, save queue, revision), checking.ts (Lean requests and cancellation), drafts.ts (emergency copies) and preferences.ts (local preferences). api.ts validates replies. |
 | shared/src/protocol.ts | Zod request and response schemas and the TypeScript types derived from them. |
-| server/src | The Node HTTP listener checks the host, origin and content type. api/routes.ts validates requests and dispatches all eleven endpoints. Routes accept the WorksheetStore interface for synchronous or asynchronous reads. Startup selects the PostgreSQL, temporary or explicit file adapter. |
+| server/src | The Node HTTP listener checks the host, origin and content type. api/routes.ts validates requests and dispatches the typed endpoints. Routes accept the WorksheetStore interface for synchronous or asynchronous reads. Startup selects the PostgreSQL, temporary or explicit file adapter. |
 | lean | TraceIndex.lean identifies source ranges. The language server supplies actual proof states. |
 | tests | Vitest for session timing, request errors, schema and display rules, Node tests for Lean and storage, Playwright for the complete application. |
 
@@ -29,9 +29,13 @@ Switching environments invalidates outstanding checks, resets the parser and kee
 
 ## Managed write ownership
 
-The pg pool connects as leandesk_app. A transaction advisory lock serializes initialization. Numbered SQL files carry checksums normalized to LF. Initialization rolls back on failure and rejects unknown schema versions. A single blank worksheet is seeded once. The API identity combines workspace and document UUIDs. The digest field carries the PostgreSQL bigint revision as a decimal string.
+The pg pool connects as leandesk_app. A transaction advisory lock serializes initialization. Numbered SQL files carry checksums normalized to LF. Initialization rolls back on failure and rejects unknown schema versions. A single blank worksheet is seeded once. The API uses a stable workspace UUID and a separate document UUID. Browser history and drafts use both. Each page gets a new client UUID. The digest field carries the PostgreSQL bigint revision as a decimal string.
 
-Each changed save uses one conditional write statement matching the expected revision and active document. This also marks the worksheet as edited. A retry of the same text one revision ahead may acknowledge an earlier commit whose reply was lost. Other stale edits pause. The status poll checks only the revision. A storage outage can leave live Lean checking available. Session history stays client-side. Multi-tab leases and switching remain Alpha 3 work.
+Migration 002 adds a writer, expiry and generation to playground_state. All changes lock the workspace row in a transaction before checking ownership and the expected revision. Saves address an open document directly, so a save can finish after switching. A matching retry one revision ahead can acknowledge a lost reply. Structural commands compare the tab-list revision. Closing also checks the document revision. A deferred foreign key enforces an open selection at commit. The server replaces a final tab in the same transaction.
+
+The first client acquires a 30-second lease. It renews every 2.2 seconds and attempts to release on pagehide. A takeover compares the last observed generation and increments it. Older saves, renewals, releases and Lean requests cannot take control back. These checks coordinate trusted local windows. They do not authenticate users. During a database outage the last known writer may continue local Lean checking. Existing tabs remain in memory and unsaved changes retry. Read-only clients inspect snapshots and never change the persisted selection.
+
+One Monaco editor attaches independent models on demand. Switching cancels the current checking requests and clears markers and proof state, while each document retains its own source and save queue. The server still has one virtual URI until Alpha 4. Closed edited worksheets expire after seven days. Expired rows are excluded from Trash and purged at the next writer acquisition.
 
 ## Explicit file fixtures
 
