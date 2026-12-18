@@ -135,7 +135,14 @@ export function serve(
     }
     await closed
     try {
-      await lean.processes.drain()
+      await Promise.all([
+        lean.processes.drain(),
+        dispatch.expireLease().catch(() => {
+          console.warn(
+            'Could not expire editing lease. It will time out automatically.',
+          )
+        }),
+      ])
     } finally {
       await dispose?.()
     }

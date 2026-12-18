@@ -26,11 +26,13 @@ function download(text: string, title = 'Workspace') {
 
 export function Playground({
   worksheet,
+  covered,
   manualCopy,
   focus,
   ornament,
 }: {
   worksheet: ReturnType<typeof useWorksheet>
+  covered: boolean
   manualCopy: (text: string) => void
   focus: boolean
   ornament: boolean
@@ -434,7 +436,8 @@ export function Playground({
           {postgres ? 'the saved database version' : 'the file on disk'}.
         </Confirm>
       )}
-      {history && session.current && (
+      {/* An invisible modal would block Settings on reload with a draft. */}
+      {!covered && !worksheet.panel && history && session.current && (
         <History
           session={session.current}
           readOnly={!!reader}

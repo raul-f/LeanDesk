@@ -21,6 +21,7 @@ export async function reconnect(port) {
     try {
       return await connect(port, {
         writer: true,
+        allowTakeover: false,
         close: true,
         loadTimeout: 2000,
       })

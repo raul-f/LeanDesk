@@ -646,10 +646,14 @@ summary {
 @media (max-width: 640px) {
   header {
     height: 93px;
-    flex-wrap: wrap;
-    align-content: center;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 1fr 40px;
     gap: 0 6px;
     padding: 0 3%;
+  }
+  header .home {
+    justify-self: start;
   }
   .headTools {
     gap: 2px;
@@ -663,10 +667,8 @@ summary {
     inset-block-start: 93px;
   }
   header nav {
-    height: 36px;
-    width: 100%;
-    margin-top: 7px;
-    order: 1;
+    grid-column: 1 / -1;
+    grid-row: 2;
     justify-content: center;
   }
   header nav button.ui {
@@ -761,5 +763,15 @@ summary {
   }
   .viewer .rail small {
     max-width: 90px;
+  }
+}
+
+@media (pointer: coarse) and (min-width: 641px) {
+  header button.ui.icon,
+  header button.connection,
+  .actions button.ui,
+  .focused .actions button.ui {
+    min-width: 40px;
+    min-height: 40px;
   }
 }

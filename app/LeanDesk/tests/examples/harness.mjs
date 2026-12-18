@@ -40,7 +40,12 @@ export function point(text, fragment) {
 
 export async function connect(
   port,
-  { close = false, loadTimeout = 320000, writer = false } = {},
+  {
+    close = false,
+    loadTimeout = 320000,
+    writer = false,
+    allowTakeover = true,
+  } = {},
 ) {
   const url = 'http://127.0.0.1:' + port + '/api/'
   let workspace,
@@ -86,6 +91,11 @@ export async function connect(
   if (writer && opening.storage === 'postgres') {
     const client = crypto.randomUUID()
     let state = await post('access', { mode: 'open', client })
+    if (!allowTakeover)
+      assert.ok(
+        state.writer,
+        'The first client after a restart should be editable',
+      )
     if (!state.writer)
       state = await post('access', {
         mode: 'take',

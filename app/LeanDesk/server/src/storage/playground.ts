@@ -25,6 +25,22 @@ const changed = () =>
 const unavailable = () =>
   problem(503, 'PostgreSQL unavailable. Check Docker and the database service.')
 
+// Migration 002 stores a deadline, not the last renewal time. Keep this
+// fixed interval in sync for both issuing and dating a lease.
+const leaseDuration = "interval '30 seconds'"
+const lifetime = `clock_timestamp()+${leaseDuration}`
+
+export async function expirePriorLease(db: PoolClient, workspace: string) {
+  // PostgreSQL may have stopped before the app could expire its lease.
+  // Compare on the database clock and leave post-restart renewals alone.
+  await db.query(
+    `UPDATE playground_state SET lease_until=clock_timestamp()
+     WHERE workspace_id=$1 AND lease_until>clock_timestamp()
+       AND lease_until-${leaseDuration} < pg_postmaster_start_time()`,
+    [workspace],
+  )
+}
+
 export function playground(pool: Pool, workspace: string) {
   // Take the same lock before inspecting a lease, a document revision or tab
   // order. A takeover cannot commit between validation and the actual write.
@@ -109,7 +125,6 @@ export function playground(pool: Pool, workspace: string) {
       writer,
     }
   }
-  const lifetime = "clock_timestamp()+interval '30 seconds'"
   async function access(input: Input<'access'>) {
     return transaction(async (db, s) => {
       let writer = false
@@ -330,6 +345,15 @@ export function playground(pool: Pool, workspace: string) {
     read: (id: string) => queryActive(id),
     load: () => queryActive(),
     digest: async () => (await queryActive(undefined, true)).digest,
+    // A surviving tab can renew until the next open claims a new generation.
+    // A late shutdown must never shorten a newer writer's lease.
+    async expireLease(auth: Credentials) {
+      await pool.query(
+        `UPDATE playground_state SET lease_until=clock_timestamp()
+         WHERE workspace_id=$1 AND writer=$2 AND generation=$3`,
+        [workspace, auth.client, auth.generation],
+      )
+    },
     authorize: (auth: Credentials) =>
       transaction(async (_, s) => requireWriter(s, auth)),
   }

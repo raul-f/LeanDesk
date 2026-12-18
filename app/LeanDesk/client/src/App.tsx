@@ -4,15 +4,34 @@ import { Playground } from './features/playground/Playground'
 import { useWorksheet } from './features/playground/useWorksheet'
 import {
   Settings,
+  settingsSections,
+  type SettingsSection,
   Shortcuts,
   useAppearance,
 } from './features/settings/Settings'
+
+// Navigation belongs to this tab. Never persist editing credentials here.
+function initialSection(): SettingsSection | null {
+  try {
+    const page = sessionStorage.getItem('desk.settingsSection')
+    return settingsSections.find((section) => section === page) ?? null
+  } catch {}
+  return null
+}
 
 export function App() {
   const worksheet = useWorksheet()
   const { v, session, fatal, setPanel } = worksheet
   const a = useAppearance(session.current?.ed)
-  const [settings, setSettings] = useState(false)
+  const [section, select] = useState(initialSection)
+  const settings = section !== null
+  function navigate(page: SettingsSection | null) {
+    select(page)
+    try {
+      if (page) sessionStorage.setItem('desk.settingsSection', page)
+      else sessionStorage.removeItem('desk.settingsSection')
+    } catch {}
+  }
   const modal = useRef<HTMLDialogElement>(null)
   const [manual, show] = useState('')
   const [shortcuts, setShortcuts] = useState(false)
@@ -36,7 +55,7 @@ export function App() {
             ? 'Connected'
             : 'Checking…'
   function playground() {
-    setSettings(false)
+    navigate(null)
     requestAnimationFrame(() => {
       session.current?.ed.layout()
       session.current?.ed.focus()
@@ -89,7 +108,7 @@ export function App() {
           <button
             className="ui"
             aria-current={settings ? 'page' : undefined}
-            onClick={() => setSettings(true)}
+            onClick={() => navigate(section ?? 'Appearance')}
           >
             <I n="settings" />
             Settings
@@ -134,7 +153,7 @@ export function App() {
               aria-label="Trash"
               disabled={v.pending}
               onClick={() => {
-                setSettings(false)
+                navigate(null)
                 setPanel('trash')
               }}
             >
@@ -162,12 +181,15 @@ export function App() {
       <div className="playPage" inert={settings} data-covered={settings}>
         <Playground
           worksheet={worksheet}
+          covered={settings}
           manualCopy={openDialog}
           focus={a.focused}
           ornament={a.ornament}
         />
       </div>
-      {settings && <Settings a={a} managed={!!v.board} />}
+      {settings && (
+        <Settings a={a} managed={!!v.board} page={section} select={navigate} />
+      )}
       <dialog ref={modal}>
         <div className="row spread">
           <h2>

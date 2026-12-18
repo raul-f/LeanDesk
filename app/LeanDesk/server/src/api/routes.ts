@@ -246,7 +246,8 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
       throw e
     }
   }
-  return (path: string, payload: unknown, signal: AbortSignal) => {
+  const pendingAccess = new Set<Promise<unknown>>()
+  function dispatch(path: string, payload: unknown, signal: AbortSignal) {
     const name = path.slice(5)
     if (!path.startsWith('/api/') || !Object.hasOwn(requests, name))
       throw problem(404, 'Unknown route')
@@ -258,6 +259,17 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
         409,
         'The workspace has changed. Download your draft before reloading.',
       )
-    return run(name as Route, body, signal, writer)
+    const result = run(name as Route, body, signal, writer)
+    if (name !== 'access') return result
+    pendingAccess.add(result)
+    return result.finally(() => {
+      pendingAccess.delete(result)
+    })
   }
+  dispatch.expireLease = async () => {
+    // Closing HTTP sockets does not cancel a transaction already in progress.
+    await Promise.allSettled(pendingAccess)
+    if (owner && desk) await desk.expireLease(owner)
+  }
+  return dispatch
 }

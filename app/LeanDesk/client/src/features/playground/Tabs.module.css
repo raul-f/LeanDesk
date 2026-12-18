@@ -28,8 +28,22 @@
   border-radius: 7px;
   padding: 0 5px 0 1px;
 }
-.tab:hover {
-  background: var(--sub);
+/* Keep the title and close control on one continuous surface. */
+.tab button:global(.ui):hover:not(:disabled) {
+  background: transparent;
+  color: inherit;
+}
+@media (hover: hover) {
+  .tab:hover {
+    background: color-mix(in srgb, var(--tint) 70%, var(--card));
+    color: var(--accent);
+  }
+  .tab[data-current='true']:hover {
+    background: color-mix(in srgb, var(--strong) 45%, var(--tint));
+  }
+  .tab button.close:hover:not(:disabled) svg {
+    stroke-width: 2.5;
+  }
 }
 .tab[data-current='true'] {
   background: var(--tint);
@@ -54,9 +68,6 @@
   flex: none;
   padding: 0;
   margin-left: -5px;
-}
-.tab button.close:hover:not(:disabled) {
-  background: var(--strong);
 }
 .strip button.add {
   width: 30px;
@@ -103,6 +114,20 @@
   }
   .tab {
     max-width: 36vw;
+  }
+}
+@media (pointer: coarse) and (min-width: 641px) {
+  .tab {
+    padding: 0;
+  }
+  .tab button:global(.ui),
+  .strip button.add {
+    min-height: 40px;
+  }
+  .tab button:global(.ui).close,
+  .strip button.add {
+    min-width: 40px;
+    margin: 0;
   }
 }
 .reader {

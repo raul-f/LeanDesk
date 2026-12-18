@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Pool, type PoolClient } from 'pg'
-import { playground } from './playground'
+import { expirePriorLease, playground } from './playground'
 import { app } from '../paths'
 import { sha } from '../digest'
 import { problem } from '../problem'
@@ -87,6 +87,7 @@ export async function openPostgres(pool: Pool): Promise<WorksheetStore> {
   try {
     await client.query('BEGIN')
     active = await initialize(client)
+    await expirePriorLease(client, active.workspace)
     await client.query('COMMIT')
   } catch (error) {
     await client.query('ROLLBACK').catch(disconnected)

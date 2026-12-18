@@ -15,6 +15,7 @@ export interface PlaygroundStore {
   change(input: Input<'change'>): Promise<Board>
   read(id: string): Promise<{ text: string; digest: string }>
   save(input: Input<'save'>): Promise<string>
+  expireLease(auth: Credentials): Promise<void>
   authorize(auth: Credentials): Promise<void>
 }
 export interface WorksheetStore {

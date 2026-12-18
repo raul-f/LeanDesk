@@ -144,7 +144,23 @@ test('isolated PostgreSQL Playground', async (t) => {
       assert.deepEqual((await desk.post('diagnostics', { token })).messages, [])
       assert.equal(existsSync(desk.file), false)
       await desk.shutdown()
+      // Expired, so a new opener need not take over. A still-open tab
+      // can also reconnect if it renews first.
+      assert.equal(
+        await scalar(
+          'SELECT lease_until <= clock_timestamp() AS value FROM playground_state',
+        ),
+        true,
+      )
+      const stillOpen = await a.playground.access({
+        mode: 'renew',
+        ...desk.auth,
+      })
+      assert.equal(stillOpen.writer, true)
       const next = await open()
+      await a.playground.expireLease(desk.auth)
+      await assert.rejects(a.playground.authorize(desk.auth), { status: 409 })
+      await a.playground.authorize(next.auth)
       assert.equal(next.opening.text, text)
       await next.post('save', { base: '2', text: 'old' }, 409)
       assert.equal((await next.post('load')).text, text)
@@ -166,6 +182,77 @@ test('isolated PostgreSQL Playground', async (t) => {
       assert.deepEqual(await a.load(), { id, text, digest: '3' })
     },
   )
+})
+
+test('database stops before LeanDesk with an unexpired writer', async (t) => {
+  let first, next
+  t.after(async () => {
+    await first?.close()
+    await next?.close()
+  })
+  const db = await cluster(t)
+  first = await openManaged(db.config)
+  const client = crypto.randomUUID()
+  const { active: id, generation } = await first.store.playground.access({
+    mode: 'open',
+    client,
+  })
+  const previous = { client, generation }
+  await first.store.playground.save({
+    id,
+    auth: previous,
+    base: '0',
+    text: '-- persisted',
+  })
+
+  // Simulate container recreation without a chance to expire the lease.
+  db.stop()
+  await first.close()
+  first = undefined
+  db.start()
+  next = await openManaged(db.config)
+  const desk = next.store.playground
+  const [a, b] = await Promise.all(
+    [crypto.randomUUID(), crypto.randomUUID()].map(async (client) => ({
+      client,
+      ...(await desk.access({ mode: 'open', client })),
+    })),
+  )
+  assert.notEqual(a.writer, b.writer, 'Exactly one opener should be editable')
+  const winner = a.writer ? a : b
+  const auth = { client: winner.client, generation: winner.generation }
+  assert.equal(BigInt(auth.generation), BigInt(generation) + 1n)
+  assert.equal(
+    (await desk.access({ mode: 'renew', ...previous })).writer,
+    false,
+  )
+  await assert.rejects(
+    desk.save({ id, auth: previous, base: '1', text: '-- stale' }),
+    { status: 409 },
+  )
+  assert.equal((await desk.read(id)).text, '-- persisted')
+  assert.equal((await desk.access({ mode: 'renew', ...auth })).writer, true)
+
+  // Opening another connection to the same running database preserves the lease.
+  const other = await openManaged(db.config)
+  try {
+    assert.equal(
+      (
+        await other.store.playground.access({
+          mode: 'open',
+          client: crypto.randomUUID(),
+        })
+      ).writer,
+      false,
+    )
+    await desk.authorize(auth)
+    assert.equal(
+      await desk.save({ id, auth, base: '1', text: '-- current' }),
+      '2',
+    )
+  } finally {
+    await other.close()
+  }
 })
 
 test('managed tabs and ownership', async (t) => {

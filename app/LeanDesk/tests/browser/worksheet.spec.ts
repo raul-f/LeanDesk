@@ -661,6 +661,12 @@ test('Folio focus, layout, keyboard priority and appearance preserve the editor'
   await expect(divider).toHaveAttribute('aria-valuenow', '59')
   await button('Settings').click()
   await expect(page.getByText('17 px')).toBeVisible()
+  await page.reload()
+  await expect(button('Appearance')).toHaveAttribute('aria-pressed', 'true')
+  await button('Shortcuts').click()
+  await page.reload()
+  await expect(button('Shortcuts')).toHaveAttribute('aria-pressed', 'true')
+  await button('Appearance').click()
   await button('Reset').click()
   await expect(page.locator('html')).toHaveAttribute('data-palette', 'Jade')
   await page.keyboard.press('Escape')
@@ -672,16 +678,21 @@ test('Folio fits narrow screens and stacks panes without hiding actions', async 
   desk,
 }) => {
   expect(desk.file).toBeTruthy()
-  for (const width of [320, 390, 768, 851, 1024, 1366]) {
+  for (const width of [320, 390, 640, 641, 768, 851, 1024, 1366]) {
     await page.setViewportSize({ width, height: 844 })
     const fits = async () =>
-      page.evaluate(() =>
-        [
-          document.documentElement,
-          ...document.querySelectorAll(
-            '.playPage,.rail,header,.documents,.viewer .bar,.settings',
-          ),
-        ].every((el) => el.scrollWidth <= el.clientWidth + 1),
+      page.evaluate(
+        () =>
+          [
+            document.documentElement,
+            ...document.querySelectorAll(
+              '.playPage,.rail,header,.documents,.viewer .bar,.settings',
+            ),
+          ].every((el) => el.scrollWidth <= el.clientWidth + 1) &&
+          document
+            .querySelector('header nav [aria-current]')!
+            .getBoundingClientRect().bottom ===
+            document.querySelector('header')!.getBoundingClientRect().bottom,
       )
     await expect.poll(fits).toBe(true)
     const stacked = await page.evaluate(

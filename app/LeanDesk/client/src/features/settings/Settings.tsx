@@ -260,21 +260,28 @@ export function Shortcuts({ managed }: { managed: boolean }) {
     </div>
   )
 }
+
+export const settingsSections = ['Appearance', 'Shortcuts'] as const
+export type SettingsSection = (typeof settingsSections)[number]
+
 export function Settings({
+  page,
+  select,
   a,
   managed,
 }: {
   a: ReturnType<typeof useAppearance>
   managed: boolean
+  page: SettingsSection
+  select: (page: SettingsSection) => void
 }) {
-  const [page, select] = useState('Appearance')
   return (
     <main className="settings">
       <div className="prefs">
         <aside>
           <h1>Settings</h1>
           <nav aria-label="Settings sections">
-            {['Appearance', 'Shortcuts'].map((n, i) => (
+            {settingsSections.map((n, i) => (
               <button
                 key={n}
                 className="ui"

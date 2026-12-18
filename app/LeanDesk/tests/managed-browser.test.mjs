@@ -13,28 +13,34 @@ test('managed browser sessions', async (t) => {
   })
   t.after(() => browser.close())
   const example = 'example (n : Nat) : n = n := by\n  rfl'
-  async function launch(t, config) {
-    const managed = await openManaged(config)
-    const desk = serve(
-      managed.store,
-      managed.dir,
-      managed.file,
-      undefined,
-      managed.close,
-    )
-    desk.server.listen(0, '127.0.0.1')
-    await once(desk.server, 'listening')
-    const port = desk.server.address().port
-    const context = await browser.newContext()
-    const page = await context.newPage()
+  async function launch(t, config, options = {}) {
+    const context = await browser.newContext(options)
+    let desk
     const errors = []
-    page.on('pageerror', (e) => errors.push(e.message))
-    page.on('dialog', (d) => d.accept())
+    // Stop the app before tearing down its isolated database.
     t.after(async () => {
       await context.close()
-      await desk.shutdown()
+      await desk?.shutdown()
       assert.deepEqual(errors, [])
     })
+    if (config === undefined) config = (await cluster(t)).config
+    async function start(port) {
+      const managed = await openManaged(config)
+      desk = serve(
+        managed.store,
+        managed.dir,
+        managed.file,
+        undefined,
+        managed.close,
+      )
+      desk.server.listen(port, '127.0.0.1')
+      await once(desk.server, 'listening')
+    }
+    await start(0)
+    const port = desk.server.address().port
+    const page = await context.newPage()
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('dialog', (d) => d.accept())
     const url = 'http://127.0.0.1:' + port + '/'
     await page.goto(url)
     const editor = page.getByRole('textbox', { name: 'Lean worksheet' })
@@ -44,7 +50,14 @@ test('managed browser sessions', async (t) => {
       await page.keyboard.insertText(source)
       await page.keyboard.press('Control+s')
     }
-    return { page, url, edit, port }
+    async function restart() {
+      await desk.shutdown()
+      // No pagehide release can reach the old server in this order.
+      await page.goto('about:blank')
+      await start(port)
+      await page.goto(url)
+    }
+    return { page, url, edit, port, restart }
   }
   await t.test(
     'PostgreSQL saves, per-tab history, refresh and offline recovery',
@@ -90,7 +103,14 @@ test('managed browser sessions', async (t) => {
       await edit(example)
       await expect(page.getByText('No goals at this position')).toBeVisible()
       await expect(page.getByText('Saved', { exact: true })).toHaveCount(0)
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
       await page.reload()
+      await expect(
+        page.getByRole('heading', { name: 'Appearance' }),
+      ).toBeVisible()
+      await page
+        .getByRole('button', { name: 'Playground', exact: true })
+        .click()
       await expect(page.getByLabel('Revision preview')).toHaveValue(example)
     },
   )
@@ -106,10 +126,92 @@ test('managed browser sessions', async (t) => {
   const selected = async (page, name) =>
     expect(button(page, name)).toHaveAttribute('aria-pressed', 'true')
   await t.test(
+    'a normal stop leaves the next launch editable before lease timeout',
+    async (t) => {
+      const { page, edit, port, url, restart } = await launch(t)
+      await edit('-- before stop')
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      await button(page, 'Settings').click()
+      await button(page, 'Iris').click()
+      await restart()
+      await selected(page, 'Appearance')
+      await expect(page.locator('html')).toHaveAttribute('data-palette', 'Iris')
+      await button(page, 'Playground').click()
+      await expect(button(page, 'New worksheet')).toBeVisible()
+      await expect(page.locator('#code .view-lines')).toContainText(
+        'before stop',
+      )
+      await edit('-- after restart')
+      const { post } = await connect(port)
+      await expect
+        .poll(async () => (await post('load')).text)
+        .toBe('-- after restart')
+      const second = await page.context().newPage()
+      await second.goto(url)
+      await expect(button(second, 'Take over')).toBeVisible()
+    },
+  )
+  await t.test(
+    'touch navigation survives rotation and Settings reload',
+    async (t) => {
+      const { page, url } = await launch(t, undefined, {
+        hasTouch: true,
+        isMobile: true,
+        viewport: { width: 1032, height: 1376 },
+      })
+      const tap = (name) => button(page, name).tap()
+      await tap('New worksheet')
+      await selected(page, 'Worksheet 2')
+      for (const [width, height] of [
+        [1032, 1376],
+        [1376, 1032],
+        [820, 1180],
+        [1180, 820],
+      ]) {
+        await page.setViewportSize({ width, height })
+        await tap('Worksheet 1')
+        await selected(page, 'Worksheet 1')
+        await tap('Focus mode')
+        await selected(page, 'Focus mode')
+        const close = await button(page, 'Close worksheet').boundingBox()
+        assert.ok(close.width >= 40 && close.height >= 40)
+        await tap('Worksheet 2')
+        await selected(page, 'Worksheet 2')
+        await tap('Focus mode')
+        await tap('Settings')
+        await tap('Shortcuts')
+        await selected(page, 'Shortcuts')
+        await tap('Playground')
+        await selected(page, 'Worksheet 2')
+        assert.ok(
+          await page.evaluate(() =>
+            ['header', '.documents', '.viewer .bar', '.playPage'].every(
+              (selector) => {
+                const el = document.querySelector(selector)
+                return el.scrollWidth <= el.clientWidth + 1
+              },
+            ),
+          ),
+        )
+      }
+      await tap('Settings')
+      await tap('Shortcuts')
+      await page.reload()
+      await selected(page, 'Shortcuts')
+      await expect(button(page, 'Trash')).toBeVisible()
+      const second = await page.context().newPage()
+      await second.goto(url)
+      await expect(button(second, 'Take over')).toBeVisible()
+      await tap('Playground')
+      await selected(page, 'Worksheet 2')
+      await tap('Close worksheet')
+      await selected(page, 'Worksheet 1')
+    },
+  )
+  await t.test(
     'suspension survives editing, switching and refresh while the loaded limit protects undo',
     async (t) => {
-      const { config } = await cluster(t)
-      const { page, edit, port } = await launch(t, config)
+      const { page, edit, port } = await launch(t)
       await selected(page, 'Worksheet 1')
       const { post, opening } = await connect(port)
       const loaded = async () => (await post('status')).loaded
@@ -170,8 +272,7 @@ test('managed browser sessions', async (t) => {
   await t.test(
     'Folio background close preserves selection and undo, Trash restores the correct worksheet',
     async (t) => {
-      const { config } = await cluster(t)
-      const { page, edit } = await launch(t, config)
+      const { page, edit } = await launch(t)
       await selected(page, 'Worksheet 1')
       await edit('-- keep me')
       await expect(page.getByText('Saved', { exact: true })).toBeVisible()
@@ -180,7 +281,20 @@ test('managed browser sessions', async (t) => {
       await edit('-- active')
       await expect(page.getByText('Saved', { exact: true })).toBeVisible()
       await button(page, 'Focus mode').click()
-      await button(page, 'Close Worksheet 1').click()
+      const title = button(page, 'Worksheet 1')
+      const close = button(page, 'Close Worksheet 1')
+      const tab = title.locator('..')
+      const transparent = 'rgba(0, 0, 0, 0)'
+      await title.hover()
+      await expect(tab).not.toHaveCSS('background-color', transparent)
+      await expect(title).toHaveCSS('background-color', transparent)
+      const highlight = await tab.evaluate(
+        (el) => getComputedStyle(el).backgroundColor,
+      )
+      await close.hover()
+      await expect(tab).toHaveCSS('background-color', highlight)
+      await expect(close).toHaveCSS('background-color', transparent)
+      await close.click()
       await expect(button(page, 'Worksheet 1')).toHaveCount(0)
       await selected(page, 'Worksheet 2')
       await expect(page.locator('#code .view-lines')).toContainText('active')
@@ -224,8 +338,7 @@ test('managed browser sessions', async (t) => {
     },
   )
   await t.test('reopen shortcuts after and during a close', async (t) => {
-    const { config } = await cluster(t)
-    const { page, port, edit } = await launch(t, config)
+    const { page, port, edit } = await launch(t)
     const { post } = await connect(port)
     await button(page, 'New worksheet').click()
     await selected(page, 'Worksheet 2')
@@ -295,8 +408,7 @@ test('managed browser sessions', async (t) => {
   await t.test(
     'switch with delayed save, independent undo, pin, rename, order, refresh and restore',
     async (t) => {
-      const { config } = await cluster(t)
-      const { page, port, edit } = await launch(t, config)
+      const { page, port, edit } = await launch(t)
       await selected(page, 'Worksheet 1')
       const { post, opening } = await connect(port)
       await edit('-- seed')
@@ -399,8 +511,7 @@ test('managed browser sessions', async (t) => {
   await t.test(
     'reader cannot edit or control Lean, takeover fences delayed save and preserves recovery',
     async (t) => {
-      const { config } = await cluster(t)
-      const { page, port, edit, url } = await launch(t, config)
+      const { page, port, edit, url } = await launch(t)
       const { post, opening } = await connect(port)
       await edit('-- saved')
       await expect(page.getByText('Saved', { exact: true })).toBeVisible()

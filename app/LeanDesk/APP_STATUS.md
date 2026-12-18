@@ -16,7 +16,7 @@ Edited worksheets expire seven days after closing. Retention settings, backups a
 
 Raul verified Alpha 4 manually on Windows. His ten-worksheet Docker runs with the automatic limit measured a Core median of 315 ms for newly loaded documents and under 1 ms on return. The first full Mathlib import took 45.986 s. The next four took 5.747–10.488 s with a median of 6.019 s. The median return in the mixed run was 1 ms. Peak sampled process-tree RSS reached 1,322 MiB in Core and 8,995 MiB in the mixed run. These figures include shared pages and omit browser rendering. Keep first-import time and memory on the stabilization checklist.
 
-Alpha 5 targets the approved LeanDesk-Folio-07.html study. Automated coverage includes keyboard handling, responsive layout, theme changes, persistence across a reload, independent undo, closing an inactive tab and restoring it from Trash. Run the Windows Docker test and compare with the design on the actual display before signing off.
+Alpha 5 targets the approved LeanDesk-Folio-07.html study. Automated coverage includes keyboard handling, tablet touch navigation in both orientations, aligned header indicators, whole-tab hover, restoring the Settings section on refresh, independent undo, Trash recovery and editing after a normal restart. Verify the restart with Windows Docker and check touch behavior on an iPad when device access is available.
 
 ## Next increment
 
