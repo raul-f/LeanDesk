@@ -24,10 +24,14 @@ export function EnvironmentPicker({ view, disabled, onSelect }: Props) {
           <span className="ok">Mathlib</span>
         ) : (
           <button
-            className="ui tool"
+            className="ui tool setup"
+            title={repair ? 'Core · Repair Mathlib' : 'Core · Set up Mathlib'}
+            aria-label={
+              repair ? 'Core · Repair Mathlib' : 'Core · Set up Mathlib'
+            }
             onClick={() => setup.current?.showModal()}
           >
-            Core · {repair ? 'Repair Mathlib' : 'Set up Mathlib'}
+            Core<span> · {repair ? 'Repair Mathlib' : 'Set up Mathlib'}</span>
           </button>
         )
       ) : (

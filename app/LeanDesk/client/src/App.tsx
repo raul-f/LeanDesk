@@ -1,80 +1,182 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { EnvironmentPicker } from './components/EnvironmentPicker'
+import { useEffect, useRef, useState } from 'react'
 import { Brand, I } from './components/art'
-import { palette } from './features/editor/editor'
 import { Playground } from './features/playground/Playground'
 import { useWorksheet } from './features/playground/useWorksheet'
-import { usePref } from './hooks/usePref'
+import {
+  Settings,
+  Shortcuts,
+  useAppearance,
+} from './features/settings/Settings'
 
 export function App() {
   const worksheet = useWorksheet()
-  const { v, session } = worksheet
-  const [mode, setMode] = usePref('mode', 'Light')
+  const { v, session, fatal, setPanel } = worksheet
+  const a = useAppearance(session.current?.ed)
+  const [settings, setSettings] = useState(false)
   const modal = useRef<HTMLDialogElement>(null)
   const [manual, show] = useState('')
-  const [system, setSystem] = useState(
-    matchMedia('(prefers-color-scheme: dark)').matches,
-  )
-  const dark = mode === 'Dark' || (mode === 'System' && system)
-  useEffect(() => {
-    const q = matchMedia('(prefers-color-scheme: dark)')
-    q.onchange = (e) => setSystem(e.matches)
-    return () => {
-      q.onchange = null
-    }
-  }, [])
-  useLayoutEffect(() => {
-    document.documentElement.classList.toggle('dark', dark)
-    palette(dark)
-  }, [dark])
-  const modes = ['Light', 'Dark', 'System']
-  const next = modes[(modes.indexOf(mode) + 1) % 3]
-
-  function openDialog(text: string) {
+  const [shortcuts, setShortcuts] = useState(false)
+  function openDialog(text: string, keys = false) {
     show(text)
+    setShortcuts(keys)
     modal.current?.showModal()
   }
+  const reader = !!v.board && !v.board.writer
+  const suspended = !!v.board?.tabs.find((t) => t.id === v.board?.active)
+    ?.suspended
+  const status = reader
+    ? 'Read-only'
+    : suspended
+      ? 'Suspended'
+      : fatal
+        ? 'Unavailable'
+        : v.problem
+          ? 'Check paused'
+          : v.step
+            ? 'Connected'
+            : 'Checking…'
+  function playground() {
+    setSettings(false)
+    requestAnimationFrame(() => {
+      session.current?.ed.layout()
+      session.current?.ed.focus()
+    })
+  }
+  useEffect(() => {
+    function escape(e: KeyboardEvent) {
+      if (
+        e.key !== 'Escape' ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.repeat ||
+        document.querySelector('dialog[open]')
+      )
+        return
+      // Monaco consumes Escape even with the editor alone focused. Its
+      // search, completion and hover widgets still get the first Escape.
+      if (
+        !settings &&
+        document.querySelector(
+          '#code .find-widget.visible, .suggest-widget.visible, .monaco-hover:not(.hidden)',
+        )
+      )
+        return
+      if (settings) playground()
+      else if (a.focused) a.toggleFocus()
+    }
+    window.addEventListener('keydown', escape, true)
+    return () => window.removeEventListener('keydown', escape, true)
+  })
   return (
     <>
       <header>
-        <Brand />
-        <span className="pipe" />
-        <div className="row crumb">
-          {v.board ? 'Playground' : 'Practice'} <I n="next" />
-          <span className="sheetTitle">
-            {v.board?.tabs.find((t) => t.id === v.board?.active)?.title ??
-              'Workspace.lean'}
-          </span>
-        </div>
-        <nav className="nav">
-          <EnvironmentPicker
-            view={v}
-            disabled={!session.current || !!(v.board && !v.board.writer)}
-            onSelect={(name) => session.current?.selectEnvironment(name)}
-          />
+        <button
+          className="ui home"
+          aria-label="LeanDesk Playground"
+          onClick={playground}
+        >
+          <Brand />
+        </button>
+        <nav aria-label="Main">
           <button
-            className="ui tool"
-            onClick={() => setMode(next)}
-            title={'Switch to ' + next.toLowerCase() + ' mode'}
+            className="ui"
+            aria-current={!settings ? 'page' : undefined}
+            onClick={playground}
           >
-            <I n={mode === 'System' ? 'monitor' : dark ? 'moon' : 'sun'} />
-            {mode}
+            <I n="play" />
+            Playground
+          </button>
+          <button
+            className="ui"
+            aria-current={settings ? 'page' : undefined}
+            onClick={() => setSettings(true)}
+          >
+            <I n="settings" />
+            Settings
+          </button>
+        </nav>
+        <div className="row headTools">
+          <button
+            className="ui connection"
+            title={v.engine + ' · ' + status + ' · Restart Lean'}
+            aria-label="Restart Lean"
+            disabled={!session.current || reader || suspended || !!fatal}
+            onClick={() => session.current?.restart()}
+          >
+            <span
+              className={
+                'dot ' +
+                (v.problem || fatal ? 'failed' : !v.step ? 'waiting' : '')
+              }
+            />
+            <span>{v.engine}</span>
+            <span aria-live="polite" className="sr">
+              {status}
+            </span>
+            <I n="restart" />
+          </button>
+          <span className="pipe" />
+          {!settings && (
+            <button
+              className="ui icon"
+              aria-label="Focus mode"
+              aria-pressed={a.focused}
+              title={a.focused ? 'Exit Focus mode · Esc' : 'Enter Focus mode'}
+              onClick={a.toggleFocus}
+            >
+              <I n={a.focused ? 'reduce' : 'expand'} />
+            </button>
+          )}
+          {v.board?.writer && (
+            <button
+              className="ui icon"
+              title="Trash"
+              aria-label="Trash"
+              disabled={v.pending}
+              onClick={() => {
+                setSettings(false)
+                setPanel('trash')
+              }}
+            >
+              <I n="trash" />
+            </button>
+          )}
+          <button
+            className="ui icon"
+            title="Keyboard shortcuts"
+            aria-label="Keyboard shortcuts"
+            onClick={() => openDialog('', true)}
+          >
+            <I n="keys" />
           </button>
           <button
             className="ui icon"
-            title="Help"
-            aria-label="Help"
-            onClick={() => openDialog('')}
+            title={a.dark ? 'Use light mode' : 'Use dark mode'}
+            aria-label={a.dark ? 'Use light mode' : 'Use dark mode'}
+            onClick={() => a.setMode(a.dark ? 'Light' : 'Dark')}
           >
-            <I n="help" />
+            <I n={a.dark ? 'sun' : 'moon'} />
           </button>
-        </nav>
+        </div>
       </header>
-
-      <Playground worksheet={worksheet} manualCopy={openDialog} />
+      <div className="playPage" inert={settings} data-covered={settings}>
+        <Playground
+          worksheet={worksheet}
+          manualCopy={openDialog}
+          focus={a.focused}
+          ornament={a.ornament}
+        />
+      </div>
+      {settings && <Settings a={a} managed={!!v.board} />}
       <dialog ref={modal}>
         <div className="row spread">
-          <h2>{manual ? 'Copy manually' : 'Using the workspace'}</h2>
+          <h2>
+            {manual
+              ? 'Copy manually'
+              : shortcuts
+                ? 'Keyboard shortcuts'
+                : 'Using the workspace'}
+          </h2>
           <button
             className="ui icon"
             onClick={() => modal.current?.close()}
@@ -89,12 +191,16 @@ export function App() {
             value={manual}
             onFocus={(e) => e.target.select()}
           />
+        ) : shortcuts ? (
+          <Shortcuts managed={!!v.board} />
         ) : (
           <>
             <p>
-              Click after <code>by</code> or a tactic to see the local goal.
-              Trace lists steps in the selected proof in source order. Click a
-              step to inspect it. Plain text shows Lean’s original goal strings.
+              Use the corners in the header to toggle Focus mode. Escape exits
+              Focus. Click after <code>by</code> or a tactic to see the local
+              goal. Trace lists steps in the selected proof in source order.
+              Click a step to inspect it. Plain text shows Lean’s original goal
+              strings.
             </p>
             <p>
               {v.storage === 'postgres'
@@ -110,7 +216,7 @@ export function App() {
                 ? 'Temporary editing is active. Download a copy before closing.'
                 : 'Autosave waits 1.5 seconds. Ctrl+S saves immediately. Automatic history samples the previous saved version every 10 seconds.'}
               {v.storage === 'postgres'
-                ? ' History belongs to this browser tab. PostgreSQL stores all open worksheets. Use Alt+N to create one, Alt+J to duplicate, Alt+P to pin, Alt+W to close and Alt+U to reopen. Alt+R also works if available. Alt+Up and Alt+Down switch tabs. '
+                ? ' History belongs to this browser tab. PostgreSQL stores all open worksheets. Open Keyboard shortcuts for the worksheet commands. '
                 : ' '}
               Only open code you trust. Lean runs locally with your account’s
               permissions.

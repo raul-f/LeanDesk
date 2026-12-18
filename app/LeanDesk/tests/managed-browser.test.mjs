@@ -72,7 +72,7 @@ test('managed browser sessions', async (t) => {
         timeout: 12000,
       })
       await expect(page.getByText('Saved', { exact: true })).toHaveCount(0)
-      await expect(page.getByText('0 errors · 0 warnings')).toBeVisible()
+      await expect(page.getByText('No errors or warnings')).toBeVisible()
       db.start()
       await confirmed('-- offline\n' + example)
       await expect(page.getByText('Saved', { exact: true })).toBeVisible()
@@ -167,6 +167,62 @@ test('managed browser sessions', async (t) => {
       await expect(page.getByLabel('Loaded worksheet limit')).toHaveValue('1')
     },
   )
+  await t.test(
+    'Folio background close preserves selection and undo, Trash restores the correct worksheet',
+    async (t) => {
+      const { config } = await cluster(t)
+      const { page, edit } = await launch(t, config)
+      await selected(page, 'Worksheet 1')
+      await edit('-- keep me')
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      await button(page, 'New worksheet').click()
+      await selected(page, 'Worksheet 2')
+      await edit('-- active')
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      await button(page, 'Focus mode').click()
+      await button(page, 'Close Worksheet 1').click()
+      await expect(button(page, 'Worksheet 1')).toHaveCount(0)
+      await selected(page, 'Worksheet 2')
+      await expect(page.locator('#code .view-lines')).toContainText('active')
+      await editor(page).focus()
+      await page.keyboard.press('Control+z')
+      await expect(page.locator('#code .view-lines')).not.toContainText(
+        'active',
+      )
+      await page.keyboard.press('Control+y')
+      await button(page, 'Settings').click()
+      await page.keyboard.press('Alt+n')
+      await button(page, 'Trash').click()
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: /Worksheet 1/ })
+        .click()
+      await selected(page, 'Worksheet 1')
+      await expect(page.locator('#code .view-lines')).toContainText('keep me')
+      await expect(
+        page
+          .getByRole('group', { name: 'Worksheets' })
+          .locator('button[aria-pressed]'),
+      ).toHaveCount(2)
+      await page.reload()
+      await expect(button(page, 'Focus mode')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      await page.setViewportSize({ width: 390, height: 844 })
+      await button(page, 'Worksheet actions').click()
+      await page.keyboard.press('Escape')
+      await expect(button(page, 'Focus mode')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      await page.keyboard.press('Escape')
+      await expect(button(page, 'Focus mode')).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      )
+    },
+  )
   await t.test('reopen shortcuts after and during a close', async (t) => {
     const { config } = await cluster(t)
     const { page, port, edit } = await launch(t, config)
@@ -225,10 +281,13 @@ test('managed browser sessions', async (t) => {
     await expect(page.getByText('Close denied')).toBeVisible()
     await selected(page, 'Worksheet 1')
     await button(page, 'New worksheet').click()
+    await selected(page, 'Worksheet 2')
     await quickReopen('Alt+u')
     await selected(page, 'Worksheet 1')
     await expect(
-      page.getByRole('group', { name: 'Worksheets' }).getByRole('button'),
+      page
+        .getByRole('group', { name: 'Worksheets' })
+        .locator('button[aria-pressed]'),
     ).toHaveCount(1)
     await page.keyboard.press('Alt+u')
     await restored()
@@ -249,7 +308,7 @@ test('managed browser sessions', async (t) => {
       await button(page, 'Rename').click()
       await selected(page, 'Linear maps')
       await menu(page, 'Pin')
-      await expect(button(page, 'Close worksheet')).toBeDisabled()
+      await expect(button(page, 'Close worksheet')).toHaveCount(0)
       await menu(page, 'Move left')
       await expect(
         page
@@ -297,7 +356,7 @@ test('managed browser sessions', async (t) => {
       await expect(page.getByText('Saved', { exact: true })).toBeVisible()
       await page.reload()
       await selected(page, 'Linear maps')
-      await expect(button(page, 'Close worksheet')).toBeDisabled()
+      await expect(button(page, 'Close worksheet')).toHaveCount(0)
       await expect(page.locator('#code .view-lines')).toContainText(
         'independent',
       )

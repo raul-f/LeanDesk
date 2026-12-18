@@ -1,4 +1,4 @@
-# Learning Lean · LeanDesk 0.7.0-alpha.4
+# Learning Lean · LeanDesk 0.7.0-alpha.5
 
 One private Playground with PostgreSQL persistence, Folio, Goal, Trace and optional Mathlib. Open multiple worksheets in one editing window. Other local windows can read saved copies or take over. Only open Lean code you trust.
 
@@ -30,7 +30,7 @@ npm.cmd start -- --open
 
 The first command uses HTTPS to fetch the Mathlib 4.37.0 release and eight dependencies, verifies their source archives against pinned SHA-256 hashes and uses the official Mathlib cache. A Git remote warning from the cache utility can occur with archives. Wait for the installer to confirm success. It checks a proof using the full library before activation. The second command tests the compiled server in a temporary workspace. Skip the start command if already running.
 
-Once the editor shows **Saved**, restart LeanDesk and refresh the page. Check the environment in the header. Temporary and file-based test sessions retain the environment selector. You control which modules to load. Try the following in a disposable worksheet.
+Once the editor shows **Saved**, restart LeanDesk and refresh the page. Check the environment in the editor footer. Temporary and file-based test sessions retain the environment selector. You control which modules to load. Try the following in a disposable worksheet.
 
 ~~~lean
 module
@@ -47,9 +47,17 @@ The native installer uses `%LOCALAPPDATA%\LeanDesk\env` on Windows and `$XDG_DAT
 
 If installation fails, review the first error and retry after correcting it. Run only one installer at a time. A normal rerun reuses a prepared environment. For damaged files run `npm.cmd run mathlib -- --repair`, allow space for another installation and restart LeanDesk after success. The previous installation stays on disk. Keep your worksheet backups separate.
 
+## Folio
+
+- The corners in the header toggle **Focus mode**. History, Download and worksheet actions move beside the tabs. Escape closes an open dialog or Find first, then exits Focus. The keyboard icon opens the shortcut list. The clock arrow beside the Lean version restarts Lean.
+- Drag the divider to resize the editor. With the divider focused, use the left and right arrows. Double-click it or press Enter to restore the default split. At widths up to 850 px, scroll down from the editor to see the Infoview.
+- Open **Settings → Appearance** to choose Jade, Azure, Sienna or Iris, switch between Light, Dark and System, set both typefaces and sizes, or turn off the wave. Reset restores the appearance defaults. The live example is a typography sample. On smaller screens the editor reduces its font size automatically.
+- Select **Playground** or press Escape to leave Settings. The worksheet, its undo stack and pending saves stay active. In this build appearance preferences live in this browser. Sharing application preferences across devices is planned for Alpha 6.
+- The editor footer shows the save state, a help button, the Lean environment and the cursor position. The Infoview footer controls text formatting and Copy. Its position identifies the displayed proof state while the cursor moves. Collapse hypotheses or messages with their headings. Error and warning counts remain visible when messages are collapsed.
+
 ## Working with worksheets
 
-Use **+** for a new blank worksheet, **•••** for worksheet actions and **×** to close the selected worksheet. Rename, duplicate and move worksheets through the actions menu. Duplicate copies the text currently in the editor, including pending edits. Pinning prevents closure. Selecting a worksheet requests an immediate save of the old one. A dot marks a tab with pending work or a conflict. Wait for every dot to clear before exiting.
+Use **+** for a new blank worksheet, **•••** for worksheet actions and **×** to close an unpinned worksheet, including one in the background. Rename, duplicate and move worksheets through the actions menu. Duplicate copies the text currently in the editor, including pending edits. Pinning prevents closure. Selecting a worksheet requests an immediate save of the old one. A dot marks a tab with pending work or a conflict. Wait for every dot to clear before exiting.
 
 | Action | Shortcut |
 |---|---|

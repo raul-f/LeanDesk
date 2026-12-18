@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Confirm } from '../../components/Confirm'
-import { I } from '../../components/art'
+import { EnvironmentPicker } from '../../components/EnvironmentPicker'
+import { I, Wave } from '../../components/art'
 import { History } from '../history/History'
-import { Goal } from '../infoview/Goal'
+import { Goal, Disclosure } from '../infoview/Goal'
 import { Timeline, useTrace } from '../trace/Timeline'
 import { usePref } from '../../hooks/usePref'
 import { preference } from '../../services/preferences'
 import { warning } from '../../services/session'
-import { Tabs } from './Tabs'
+import { PaneDivider } from './PaneDivider'
+import { Tabs, WorksheetNotices } from './Tabs'
 import type { useWorksheet } from './useWorksheet'
 
 function download(text: string, title = 'Workspace') {
@@ -25,9 +27,13 @@ function download(text: string, title = 'Workspace') {
 export function Playground({
   worksheet,
   manualCopy,
+  focus,
+  ornament,
 }: {
   worksheet: ReturnType<typeof useWorksheet>
   manualCopy: (text: string) => void
+  focus: boolean
+  ornament: boolean
 }) {
   const { box, session, v, history, setHistory, fatal } = worksheet
   const tab = v.board?.tabs.find((t) => t.id === v.board?.active)
@@ -113,43 +119,67 @@ export function Playground({
   const pending = moving || shown !== v.step
   const errors = v.messages.filter((d) => d.severity === 1).length
   const warnings = v.messages.filter((d) => d.severity === 2).length
+  const actions = (
+    <div className="row actions">
+      <button
+        className="ui tool"
+        title="Session history"
+        aria-label={v.recovery ? 'History (' + v.recovery + ')' : 'History'}
+        disabled={!session.current}
+        onClick={() => setHistory(true)}
+      >
+        <I n="time" />
+        <span>History</span>
+        {!!v.recovery && <b>{v.recovery}</b>}
+      </button>
+      <button
+        className="ui tool"
+        title="Download .lean"
+        aria-label="Download"
+        disabled={!session.current}
+        onClick={() => download(session.current!.ed.getValue(), tab?.title)}
+      >
+        <I n="save" />
+        <span>Download</span>
+      </button>
+      {v.board?.writer && (
+        <button
+          className="ui icon"
+          aria-label="Worksheet actions"
+          title="Worksheet actions"
+          disabled={v.pending}
+          onClick={() => worksheet.setPanel('actions')}
+        >
+          <I n="more" />
+        </button>
+      )}
+    </div>
+  )
+  const help = temporary
+    ? 'Temporary worksheet'
+    : postgres
+      ? 'PostgreSQL · Playground'
+      : 'Local worksheet'
   return (
     <>
-      <main>
-        <div className="spread row workspace">
-          <h1>{postgres ? 'Playground' : 'Proof workspace'}</h1>
-          <div className="row status">
-            <span
-              aria-live="polite"
-              className={
-                'row ' + (v.problem || fatal ? 'alarm' : ready ? 'ok' : '')
-              }
-            >
-              <span className="dot" />
-              {v.engine} ·{' '}
-              {reader
-                ? 'Read-only'
-                : suspended
-                  ? 'Suspended'
-                  : fatal
-                    ? 'Unavailable'
-                    : v.problem
-                      ? 'Check paused'
-                      : ready
-                        ? 'Connected'
-                        : 'Checking…'}
-            </span>
-            <button
-              className="ui tool"
-              disabled={!session.current || reader || suspended}
-              onClick={() => session.current?.restart()}
-            >
-              <I n="restart" />
-              Restart Lean
-            </button>
+      <main
+        className={'work' + (focus ? ' focused' : '')}
+        aria-label="Playground"
+      >
+        {focus ? (
+          ornament && (
+            <div className="backdrop">
+              <Wave large />
+            </div>
+          )
+        ) : (
+          <div className="workspace row spread">
+            <h1>Playground</h1>
+            {ornament && <Wave />}
+            {actions}
           </div>
-        </div>
-        {v.board && <Tabs worksheet={worksheet} download={download} />}
+        )}
+        {v.board && <WorksheetNotices worksheet={worksheet} />}
         {temporary && (
           <div className="banner" role="status">
             Temporary worksheet. Download your work before closing or reloading.
@@ -179,72 +209,68 @@ export function Playground({
         )}
         <div className="desk">
           <section className="editor">
-            <div className="bar">
-              <strong>
-                <I n="file" />
-                <span className="sheetTitle" title={name}>
+            <div className="bar documents">
+              {v.board ? (
+                <Tabs worksheet={worksheet} download={download} />
+              ) : (
+                <strong className="row">
+                  <I n="file" />
                   {name}
-                </span>
-              </strong>
-              <div className="row">
-                <button
-                  className="ui tool"
-                  disabled={!session.current}
-                  onClick={() => setHistory(true)}
-                >
-                  History{v.recovery ? ' (' + v.recovery + ')' : ''}
-                </button>
-                <button
-                  className="ui tool"
-                  disabled={!session.current}
-                  onClick={() =>
-                    download(session.current!.ed.getValue(), tab?.title)
-                  }
-                >
-                  <I n="save" />
-                  Download
-                </button>
-              </div>
+                </strong>
+              )}
+              {focus && actions}
             </div>
             <div id="code" ref={box} />
             <div className="rail">
               <small
                 aria-live="polite"
-                className={temporary || v.dirty || v.conflict ? 'alarm' : 'ok'}
+                className={
+                  'row ' +
+                  (temporary || v.dirty || v.conflict || v.storageError
+                    ? 'alarm'
+                    : 'ok')
+                }
               >
+                {!reader && v.saved === 'Saved' && !v.storageError && (
+                  <I n="check" />
+                )}
                 {reader ? (v.dirty ? 'Unsaved draft' : 'Read-only') : v.saved}
               </small>
+              <div className="row about">
+                <button
+                  className="ui"
+                  title={help + ' · Help'}
+                  aria-label="Help"
+                  onClick={() => manualCopy('')}
+                >
+                  <I n="info" />
+                  <span>{help}</span>
+                </button>
+                <EnvironmentPicker
+                  view={v}
+                  disabled={!session.current || !!reader}
+                  onSelect={(name) => session.current?.selectEnvironment(name)}
+                />
+              </div>
               <small>{position(v.point)}</small>
             </div>
           </section>
+          <PaneDivider />
           <section className="viewer">
             <div className="bar">
-              <strong>
-                <I n="target" />
-                Infoview
-              </strong>
-              <div className="row">
-                <div className="seg small">
-                  {['Goal', 'Trace'].map((t) => (
-                    <button
-                      key={t}
-                      className="ui"
-                      aria-pressed={layout === t}
-                      onClick={() => setLayout(t)}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  className="ui tool"
-                  title="Plain text"
-                  aria-pressed={plain}
-                  onClick={() => setFormat(plain ? 'Formatted' : 'Plain')}
-                >
-                  <I n="code" />
-                  Plain text
-                </button>
+              <h2>Infoview</h2>
+              <div className="seg" role="group" aria-label="Proof view">
+                {['Goal', 'Trace'].map((t) => (
+                  <button
+                    key={t}
+                    className="ui"
+                    aria-pressed={layout === t}
+                    onClick={() => setLayout(t)}
+                  >
+                    <I n={t === 'Goal' ? 'target' : 'path'} />
+                    {t}
+                  </button>
+                ))}
               </div>
             </div>
             {layout === 'Trace' &&
@@ -288,17 +314,32 @@ export function Playground({
                   <Goal goals={v.step!.goals} plain={plain} />
                 )}
               </div>
-              <div className="messages">
-                <strong>Messages</strong>
+              <Disclosure kind="messages">
+                <summary>
+                  <I n="down" />
+                  Messages{' '}
+                  <small className={errors || warnings ? 'alarm' : ''}>
+                    {v.messages.length}
+                  </small>
+                  {(errors > 0 || warnings > 0) && (
+                    <small className="alarm">
+                      {errors} {errors === 1 ? 'error' : 'errors'} · {warnings}{' '}
+                      {warnings === 1 ? 'warning' : 'warnings'}
+                    </small>
+                  )}
+                </summary>
                 {reader ? (
                   <small>Read-only</small>
                 ) : v.checking ? (
                   <small role="status">{v.checking}</small>
                 ) : (
-                  <small role="status">
-                    {errors} {errors === 1 ? 'error' : 'errors'} · {warnings}{' '}
-                    {warnings === 1 ? 'warning' : 'warnings'}
-                  </small>
+                  !errors &&
+                  !warnings && (
+                    <small className="row clear" role="status">
+                      <I n="checkcircle" />
+                      No errors or warnings
+                    </small>
+                  )
                 )}
                 {errors > 0 &&
                   v.environment === 'core' &&
@@ -307,8 +348,8 @@ export function Playground({
                   ) && (
                     <p className="environmentNote">
                       {postgres
-                        ? 'Use Set up Mathlib or Repair Mathlib in the header, then refresh.'
-                        : 'Select Mathlib in the header to use Mathlib imports.'}
+                        ? 'Use Set up Mathlib or Repair Mathlib in the editor footer, then refresh.'
+                        : 'Select Mathlib in the editor footer to use Mathlib imports.'}
                     </p>
                   )}
                 {errors > 0 &&
@@ -339,17 +380,20 @@ export function Playground({
                     <pre>{m.message}</pre>
                   </div>
                 ))}
-              </div>
+              </Disclosure>
             </div>
             <div className="rail">
               <button
                 className="ui tool"
-                disabled={!ready || pending}
-                title="Copy the worksheet, cursor position, goals and messages for ChatGPT"
-                onClick={copy}
+                aria-label="Plain text"
+                title={
+                  plain ? 'Show formatted goals' : 'Show original Lean text'
+                }
+                aria-pressed={plain}
+                onClick={() => setFormat(plain ? 'Formatted' : 'Plain')}
               >
-                <I n="copy" />
-                Copy
+                <I n="text" />
+                {plain ? 'Formatted' : 'Plain text'}
               </button>
               <small>
                 {ready && shown ? (
@@ -365,21 +409,18 @@ export function Playground({
                   'Awaiting Lean'
                 )}
               </small>
+              <button
+                className="ui tool copy"
+                disabled={!ready || pending}
+                title="Copy the worksheet, cursor position, goals and messages for ChatGPT"
+                onClick={copy}
+              >
+                <I n="copy" />
+                Copy
+              </button>
             </div>
           </section>
         </div>
-        <footer>
-          <span>
-            {temporary
-              ? 'Temporary worksheet'
-              : postgres
-                ? 'PostgreSQL · Playground'
-                : 'Local worksheet · Practice/Workspace.lean'}
-          </span>
-          <span>
-            Unicode input · Type <code>\to</code> then press Tab for →
-          </span>
-        </footer>
       </main>
       {reload && (
         <Confirm

@@ -1,3 +1,4 @@
+import { Context, Disclosure, mathText } from '../infoview/Goal'
 import { splitGoal } from '../infoview/goalText'
 import { useEffect, useState, useRef } from 'react'
 import { api } from '../../services/api'
@@ -15,19 +16,19 @@ type Props = {
 }
 // Highlight a single changed token only. Never reinterpret the mathematical text.
 function change(now: string, prev?: string | null) {
-  if (!prev || prev === now) return now
+  if (!prev || prev === now) return mathText(now)
   const tokens = (s: string) => s.match(/[\p{L}\p{M}\p{N}_'’]+|\s+|./gu) ?? []
   const a = tokens(prev),
     b = tokens(now)
-  if (a.length !== b.length) return now
+  if (a.length !== b.length) return mathText(now)
   const diff = b.flatMap((x, i) => (x !== a[i] ? [i] : []))
-  if (diff.length !== 1) return now
+  if (diff.length !== 1) return mathText(now)
   const i = diff[0]
   return (
     <>
-      {b.slice(0, i).join('')}
+      {mathText(b.slice(0, i).join(''))}
       <mark>{b[i]}</mark>
-      {b.slice(i + 1).join('')}
+      {mathText(b.slice(i + 1).join(''))}
     </>
   )
 }
@@ -173,8 +174,9 @@ export function Timeline({ trace, plain, jump, issues, fallback }: Props) {
         })}
       </ol>
       {!plain && contexts.length > 0 && (
-        <details>
+        <Disclosure kind="trace">
           <summary>
+            <I n="down" />
             Hypotheses &amp; variables · Step {data.start + data.active + 1}
           </summary>
           {contexts.map(({ branch, ctx }, i) => (
@@ -182,10 +184,10 @@ export function Timeline({ trace, plain, jump, issues, fallback }: Props) {
               {selectedGoals.length > 1 && branch && (
                 <div className="branch">{branch}</div>
               )}
-              <pre className="ctx">{ctx}</pre>
+              <Context text={ctx} />
             </div>
           ))}
-        </details>
+        </Disclosure>
       )}
     </div>
   )

@@ -11,6 +11,7 @@ export function useWorksheet() {
   const box = useRef<HTMLDivElement>(null)
   const session = useRef<ReturnType<typeof start> | null>(null)
   const [v, set] = useState(initial)
+  const [panel, setPanel] = useState<'actions' | 'take' | 'trash' | 'rename'>()
   const [history, setHistory] = useState(false)
   const [fatal, setFatal] = useState('')
   const [refresh, reopen] = useState(0)
@@ -77,8 +78,8 @@ export function useWorksheet() {
       v.board?.tabs.find((t) => t.id === v.board?.active)?.title ??
       'Workspace.lean'
     document.title =
-      (v.dirty || v.unsaved?.length ? '• ' : '') + title + ' · Learning Lean'
+      (v.dirty || v.unsaved?.length ? '• ' : '') + title + ' · LeanDesk'
   }, [v.dirty, v.board, v.unsaved])
 
-  return { box, session, v, history, setHistory, fatal, take }
+  return { box, session, v, history, setHistory, fatal, take, panel, setPanel }
 }

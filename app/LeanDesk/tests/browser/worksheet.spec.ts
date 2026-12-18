@@ -43,7 +43,7 @@ const test = base.extend<{ desk: { file: string; url: string } }>({
         if (line.includes('Keep this window')) break
       await page.goto(url)
       await expect(page.getByText('Current goal')).toBeVisible()
-      await expect(page.getByText('0 errors · 0 warnings')).toBeVisible()
+      await expect(page.getByText('No errors or warnings')).toBeVisible()
       await use({ file, url })
       expect(readFileSync(old, 'utf8')).toBe(original)
       expect(errors).toEqual([])
@@ -80,7 +80,7 @@ test('Folio keeps the proof and mode while switching layouts', async ({
   await expect(steps.last()).toHaveAttribute('aria-current', 'step')
   await page.getByRole('button', { name: 'Plain text' }).click()
   await expect(steps.first()).toContainText('X Y Z : Type')
-  await page.getByRole('button', { name: 'Light', exact: true }).click()
+  await page.getByRole('button', { name: 'Use dark mode', exact: true }).click()
   await page.getByRole('button', { name: 'Goal', exact: true }).click()
   await expect(page.getByText('No goals at this position')).toBeVisible()
   await expect(page.locator('html')).toHaveClass('dark')
@@ -142,7 +142,7 @@ test('cursor navigation keeps Goal and Trace mounted and labels their actual pos
   expect(desk.file).toBeTruthy()
   const state = page.locator('.viewer .state')
   const rail = page.locator('.viewer .rail')
-  const copy = rail.getByRole('button')
+  const copy = rail.getByRole('button', { name: 'Copy', exact: true })
   const goal = Promise.withResolvers<void>()
   await page.route(
     '**/api/goal',
@@ -283,9 +283,9 @@ test('hover reads a local hypothesis and library documentation from Lean', async
     .getByText('h', { exact: true })
     .hover()
   await expect(hover).toContainText('h₁ : a = b')
-  await page.getByRole('button', { name: 'Light', exact: true }).click()
+  await page.getByRole('button', { name: 'Use dark mode', exact: true }).click()
   await edit(page, '#check List.map')
-  await expect(page.getByText('0 errors · 0 warnings')).toBeVisible()
+  await expect(page.getByText('No errors or warnings')).toBeVisible()
   await page
     .locator('.view-line')
     .first()
@@ -358,7 +358,7 @@ test('Copy distinguishes pending file checks from a clean worksheet', async ({
   } finally {
     gate.resolve()
   }
-  await expect(page.getByText('0 errors · 0 warnings')).toBeVisible()
+  await expect(page.getByText('No errors or warnings')).toBeVisible()
   await copy.click()
   await expect
     .poll(clipboard)
@@ -366,7 +366,7 @@ test('Copy distinguishes pending file checks from a clean worksheet', async ({
       'No goals.\n\nMessages\nNo errors, warnings or informational messages.',
     )
   await edit(page, '#check Nat')
-  await expect(page.getByText('0 errors · 0 warnings')).toBeVisible()
+  await expect(page.getByText('No errors or warnings')).toBeVisible()
   await copy.click()
   await expect.poll(clipboard).toContain('Info · Line 1')
   expect(await clipboard()).not.toContain(
@@ -569,7 +569,7 @@ test('the environment picker preserves the editor and does not rewrite the works
     await expect(picker).toHaveValue('core')
   } else {
     await expect(picker).toHaveValue('mathlib')
-    await expect(page.getByText('0 errors · 0 warnings')).toBeVisible()
+    await expect(page.getByText('No errors or warnings')).toBeVisible()
     await page.reload()
     await expect(picker).toHaveValue('mathlib')
     await expect(page.getByText('Current goal')).toBeVisible()
@@ -594,13 +594,108 @@ test('the environment picker preserves the editor and does not rewrite the works
     await page.keyboard.press('Control+s')
     await expect.poll(() => readFileSync(desk.file, 'utf8')).toBe(math)
     await picker.selectOption('core')
-    await expect(page.getByText(/Select Mathlib in the header/)).toBeVisible()
+    await expect(
+      page.getByText(/Select Mathlib in the editor footer/),
+    ).toBeVisible()
     expect(readFileSync(desk.file, 'utf8')).toBe(math)
     await page.getByRole('textbox', { name: 'Lean worksheet' }).focus()
     await page.keyboard.press('Control+z')
     await page.keyboard.press('Control+s')
     await expect.poll(() => readFileSync(desk.file, 'utf8')).toBe(original)
-    await expect(page.getByText('0 errors · 0 warnings')).toBeVisible()
+    await expect(page.getByText('No errors or warnings')).toBeVisible()
   }
   expect(readFileSync(desk.file, 'utf8')).toBe(original)
+})
+
+test('Folio focus, layout, keyboard priority and appearance preserve the editor', async ({
+  page,
+  desk,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true })
+  const focus = button('Focus mode')
+  const editor = page.getByRole('textbox', { name: 'Lean worksheet' })
+  const divider = page.getByRole('separator', { name: 'Editor width' })
+  await divider.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(divider).toHaveAttribute('aria-valuenow', '59')
+  await focus.click()
+  await expect(focus).toHaveAttribute('aria-pressed', 'true')
+  await expect(
+    page.locator('.documents').getByRole('button', { name: 'History' }),
+  ).toBeVisible()
+  await button('Keyboard shortcuts').click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(focus).toHaveAttribute('aria-pressed', 'true')
+  await editor.focus()
+  await page.keyboard.press('Control+f')
+  await expect(page.locator('#code .find-widget')).toHaveClass(/visible/)
+  await page.keyboard.press('Escape')
+  await expect(focus).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await expect(focus).toHaveAttribute('aria-pressed', 'false')
+  await page.locator('.proof summary').first().click()
+  await expect(page.locator('.proof .ctx').first()).toBeHidden()
+  await page.locator('.messages summary').click()
+  await expect(page.getByText('No errors or warnings')).toBeHidden()
+  await edit(page, 'changed')
+  await button('Settings').click()
+  await button('Sienna').click()
+  await button('System').click()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveClass('dark')
+  await page.getByRole('switch', { name: 'Mathematical ornament' }).click()
+  await button('Increase editor size').click()
+  await button('Playground').click()
+  await expect(page.locator('.workspace .wave')).toHaveCount(0)
+  await expect(page.locator('#code .view-lines')).toContainText('changed')
+  await editor.focus()
+  await page.keyboard.press('Control+z')
+  await expect(page.locator('#code .view-lines')).toContainText('map_chain')
+  await page.keyboard.press('Control+s')
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  expect(readFileSync(desk.file, 'utf8')).toBe(original)
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-palette', 'Sienna')
+  await expect(divider).toHaveAttribute('aria-valuenow', '59')
+  await button('Settings').click()
+  await expect(page.getByText('17 px')).toBeVisible()
+  await button('Reset').click()
+  await expect(page.locator('html')).toHaveAttribute('data-palette', 'Jade')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.workspace .wave')).toBeVisible()
+})
+
+test('Folio fits narrow screens and stacks panes without hiding actions', async ({
+  page,
+  desk,
+}) => {
+  expect(desk.file).toBeTruthy()
+  for (const width of [320, 390, 768, 851, 1024, 1366]) {
+    await page.setViewportSize({ width, height: 844 })
+    const fits = async () =>
+      page.evaluate(() =>
+        [
+          document.documentElement,
+          ...document.querySelectorAll(
+            '.playPage,.rail,header,.documents,.viewer .bar,.settings',
+          ),
+        ].every((el) => el.scrollWidth <= el.clientWidth + 1),
+      )
+    await expect.poll(fits).toBe(true)
+    const stacked = await page.evaluate(
+      () =>
+        document.querySelector('.viewer')!.getBoundingClientRect().top >=
+        document.querySelector('.editor')!.getBoundingClientRect().bottom,
+    )
+    expect(stacked).toBe(width <= 850)
+    await page.getByRole('button', { name: 'Focus mode' }).click()
+    await expect(page.getByRole('button', { name: 'Download' })).toBeVisible()
+    await expect.poll(fits).toBe(true)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await expect.poll(fits).toBe(true)
+    await page.keyboard.press('Escape')
+  }
 })

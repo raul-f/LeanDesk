@@ -35,7 +35,7 @@ m.languages.setMonarchTokensProvider('lean4', {
         'keyword',
       ],
       [
-        /\b(rw|rfl|exact|simp|apply|intro|constructor|have|refine|show|obtain|cases|induction|unfold|assumption|trivial|ext|calc|rcases|omega)\b/,
+        /\b(rw|rfl|exact|simp|apply|intro|constructor|have|refine|show|obtain|cases|induction|unfold|assumption|abel|trivial|ext|calc|rcases|omega)\b/,
         'tactic',
       ],
       [/\b(sorry|admit)\b/, 'invalid'],
@@ -110,6 +110,12 @@ export function palette(dark: boolean) {
       identifier: 'ink',
     }).map(([token, key]) => ({ token, foreground: c(key).slice(1) })),
     colors: {
+      ...Object.fromEntries(
+        Array.from({ length: 6 }, (_, i) => [
+          'editorBracketHighlight.foreground' + (i + 1),
+          c('ink'),
+        ]),
+      ),
       'editor.background': c('card'),
       'editor.foreground': c('ink'),
       'editorLineNumber.foreground': c('gutter'),
@@ -177,8 +183,8 @@ export function create(el: HTMLElement, value: string, save: () => void) {
     model: modelFor(value),
     ariaLabel: 'Lean worksheet',
     fontFamily: 'Source, Consolas, monospace',
-    fontSize: 17,
-    lineHeight: 31,
+    fontSize: 16,
+    lineHeight: 29,
     tabSize: 2,
     insertSpaces: true,
     automaticLayout: true,
@@ -186,7 +192,8 @@ export function create(el: HTMLElement, value: string, save: () => void) {
     wrappingIndent: 'indent',
     minimap: { enabled: false },
     renderLineHighlight: 'all',
-    lineNumbersMinChars: 3,
+    lineNumbersMinChars: 4,
+    lineDecorationsWidth: 20,
     scrollBeyondLastLine: false,
     glyphMargin: false,
     folding: false,

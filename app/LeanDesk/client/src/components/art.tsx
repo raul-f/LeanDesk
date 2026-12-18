@@ -1,4 +1,18 @@
 const paths: Record<string, string> = {
+  settings:
+    'M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9M10 6a2 2 0 1 1-4 0a2 2 0 1 1 4 0M18 12a2 2 0 1 1-4 0a2 2 0 1 1 4 0M12 18a2 2 0 1 1-4 0a2 2 0 1 1 4 0',
+  play: 'M3 4h18v16H3zM3 9h18m-7 0v11M6 13l2 2-2 2m3 0h2',
+  pin: 'M14 3l7 7-2 1-2-1-4 5-.2 3-1.6 1.5-7-7L6 11l3-.2 5-4-1-2zM7.8 16.2 3 21',
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+  plus: 'M5 12h14M12 5v14',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  time: 'M3 4v6h6M3.5 10a9 9 0 1 1 .7 6M12 7v5l3 2',
+  text: 'M5 8V5h14v3m-7-3v14m-4 0h8',
+  checkcircle: 'M21 12a9 9 0 1 1-9-9q2 0 4 1M8 11l4 4 9-10',
+  palette:
+    'M20 12a8.5 8.5 0 1 0-9 9c3 0 3-2 2-3s-1-4 2-4h3q2 0 2-2zM7 12h.5M10 8h.5m4 0h.5',
+  expand: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4',
+  reduce: 'M4 8h4V4m8 0v4h4M4 16h4v4m8 0v-4h4',
   save: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   restart: 'M3 11a9 9 0 1 1 2 7M3 4v7h7',
   monitor: 'M2 4h20v13H2zM8 21h8m-4-4v4',
@@ -30,7 +44,7 @@ export function I({ n }: { n: string }) {
 }
 export function Brand() {
   return (
-    <div className="row brand">
+    <span className="row brand">
       <svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
         <path d="M3 7q9-2 16 5v24Q11 30 3 31z" fill="currentColor" />
         <path
@@ -40,7 +54,57 @@ export function Brand() {
         />
         <path d="M22 10v19l10-15V1z" fill="currentColor" />
       </svg>
-      Learning Lean
-    </div>
+      LeanDesk
+    </span>
+  )
+}
+
+const waves = [24, 48].map((n) =>
+  Array.from({ length: n + 1 }, (_, i) => {
+    const u = i / n
+    return (
+      <path
+        key={i}
+        d={`M0 ${44 + u * 25} C92 ${5 + 100 * u} 109 ${87 - 140 * u} 204 ${57 - 30 * u} S315 ${5 + 102 * u} 424 ${24 + 32 * u}`}
+      />
+    )
+  }),
+)
+export function Wave({ large = false }: { large?: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className="wave"
+      viewBox="0 0 420 94"
+      preserveAspectRatio="none"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth=".85"
+    >
+      {waves[large ? 1 : 0]}
+    </svg>
+  )
+}
+export function Seal() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="seal"
+      viewBox="0 0 200 200"
+      stroke="currentColor"
+      strokeWidth=".6"
+      fill="none"
+    >
+      {Array.from({ length: 43 }, (_, i) => (
+        <ellipse
+          key={i}
+          cx="100"
+          cy="100"
+          rx="89"
+          ry="39"
+          transform={`rotate(${i * 4.186} 100 100)`}
+        />
+      ))}
+    </svg>
   )
 }

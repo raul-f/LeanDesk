@@ -1,8 +1,8 @@
-# LeanDesk 0.7.0-alpha.4 · Windows and Docker
+# LeanDesk 0.7.0-alpha.5 · Windows and Docker
 
-## Updating from Alpha 3
+## Updating from Alpha 4
 
-Wait for Saved, close the old browser tabs and stop the running application before updating. Keep the same Compose project, pgdata and dbkey. Alpha 4 uses the existing Alpha 3 schema. Apply the patch from the Learning Lean repository root, then run Start.cmd from app/LeanDesk. Download valuable work before testing. Automatic backups are still pending.
+Wait for Saved, close the old browser tabs and stop the running application before updating. Keep the same Compose project, pgdata and dbkey. Alpha 5 uses the existing Alpha 4 schema. Apply the patch from the Learning Lean repository root, then run Start.cmd from app/LeanDesk. Download valuable work before testing. Automatic backups are still pending.
 
 ## First launch
 

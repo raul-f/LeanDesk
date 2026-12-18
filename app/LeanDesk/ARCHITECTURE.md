@@ -1,4 +1,4 @@
-# LeanDesk 0.7.0-alpha.4 · Architecture
+# LeanDesk 0.7.0-alpha.5 · Architecture
 
 The app serves one trusted local Playground. Run npm from the LeanDesk application directory. npm workspaces link three packages under one lockfile.
 
@@ -10,6 +10,14 @@ The app serves one trusted local Playground. Run npm from the LeanDesk applicati
 | server/src | The Node HTTP listener checks the host, origin and content type. api/routes.ts validates requests and dispatches the typed endpoints. Routes accept the WorksheetStore interface for synchronous or asynchronous reads. Startup selects the PostgreSQL, temporary or explicit file adapter. |
 | lean | TraceIndex.lean identifies source ranges. The language server supplies actual proof states. |
 | tests | Vitest for session timing, request errors, schema and display rules, Node tests for Lean and storage, Playwright for the complete application. |
+
+## Folio
+
+App keeps the Playground and its editing session mounted while Settings is active. An inert container prevents keyboard and pointer interaction with the covered editor. Returning to the Playground lays out Monaco and restores focus. The editor listens for size changes independently of the header. The pane divider is keyboard accessible on wide screens. Below 851 CSS pixels the panes stack.
+
+The appearance hook reads validated local preferences and applies CSS tokens and the matching Monaco palette. The choice of font, size, color, ornament or Focus mode never changes worksheet text. Plain text and Copy use the original Lean strings. The formatted viewer styles standalone letters and splits recognizable context lines into columns. Unrecognized goal formats fall back to the original text.
+
+A close request references its own worksheet. If its model is loaded the client checks for a conflict, flushes that worksheet and supplies its updated revision. An unvisited tab uses the board revision for that document. PostgreSQL still checks the revision and pin state. Closing a background document preserves the active editor.
 
 ## Editing and checking
 

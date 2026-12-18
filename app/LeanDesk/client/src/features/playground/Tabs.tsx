@@ -6,7 +6,6 @@ import { I } from '../../components/art'
 import type { useWorksheet } from './useWorksheet'
 import styles from './Tabs.module.css'
 
-type Panel = 'actions' | 'rename' | 'trash' | 'take'
 export function Tabs({
   worksheet,
   download,
@@ -19,15 +18,19 @@ export function Tabs({
   const index = tabs.findIndex((t) => t.id === id)
   const tab = tabs[index]
   const { limit } = v.board!
-  const [panel, set] = useState<Panel>()
+  const { panel, setPanel: set } = worksheet
   const [drafts, found] = useState<(Draft & { title: string })[]>([])
   const [title, rename] = useState('')
   const modal = useRef<HTMLDialogElement>(null)
   const selected = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    selected.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    selected.current?.parentElement?.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest',
+    })
   }, [id, index])
   useEffect(() => {
+    if (panel === 'trash') found(session.current?.detachedDrafts() ?? [])
     if (panel && panel !== 'take') modal.current?.showModal()
   }, [panel])
   function send(a: Action) {
@@ -45,6 +48,7 @@ export function Tabs({
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
+        document.querySelector('.playPage[inert]') ||
         !e.altKey ||
         e.ctrlKey ||
         e.metaKey ||
@@ -95,104 +99,73 @@ export function Tabs({
   })
   return (
     <>
-      {!writer && (
-        <div className={styles.reader} role="status">
-          <span>
-            <b>Read-only</b> · Refresh for the latest saved worksheets. Live
-            checking belongs to the editor.
-          </span>
-          <button
-            className="ui tool primary"
-            disabled={v.pending}
-            onClick={() => set('take')}
-          >
-            Take over
-          </button>
-        </div>
-      )}
-      {v.tabError && (
-        <div className="banner" role="alert">
-          {v.tabError}
-        </div>
-      )}
       <div className={styles.strip}>
         <div className={styles.list} role="group" aria-label="Worksheets">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              ref={t.id === id ? selected : undefined}
-              className={'ui ' + styles.tab}
-              disabled={v.pending}
-              aria-pressed={t.id === id}
-              aria-label={t.title}
-              title={
-                t.title +
-                (t.pinned ? ' · Pinned' : '') +
-                (t.suspended
-                  ? ' · Checking suspended'
-                  : v.loaded?.includes(t.id)
-                    ? ' · Loaded in Lean'
-                    : '')
-              }
-              onClick={() => {
-                if (t.id !== id) send({ type: 'select', id: t.id })
-              }}
-            >
-              {t.pinned && (
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  aria-label="Pinned"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
+          {tabs.map((t) => {
+            const current = t.id === id
+            return (
+              <div key={t.id} className={styles.tab} data-current={current}>
+                <button
+                  ref={current ? selected : undefined}
+                  className="ui"
+                  disabled={v.pending}
+                  aria-pressed={current}
+                  aria-label={t.title}
+                  title={
+                    t.title +
+                    (t.pinned ? ' · Pinned' : '') +
+                    (t.suspended
+                      ? ' · Checking suspended'
+                      : v.loaded?.includes(t.id)
+                        ? ' · Loaded in Lean'
+                        : '')
+                  }
+                  onClick={() => {
+                    if (!current) send({ type: 'select', id: t.id })
+                    else session.current?.ed.focus()
+                  }}
                 >
-                  <path d="M9 3h6v8l3 3v2H6v-2l3-3ZM12 16v6M7 3h10" />
-                </svg>
-              )}
-              {t.suspended && <span aria-label="Checking suspended">Ⅱ</span>}
-              <span>{t.title}</span>
-              {v.unsaved?.includes(t.id) && (
-                <b className="alarm" aria-label="Unsaved">
-                  •
-                </b>
-              )}
-            </button>
-          ))}
+                  {t.pinned && <I n="pin" />}
+                  {t.suspended && (
+                    <span aria-label="Checking suspended">Ⅱ</span>
+                  )}
+                  <span className={styles.title}>{t.title}</span>
+                  {v.unsaved?.includes(t.id) && (
+                    <b className="alarm" aria-label="Unsaved">
+                      •
+                    </b>
+                  )}
+                </button>
+                {writer && !t.pinned && (
+                  <button
+                    key={current ? 'active' : 'background'}
+                    className={'ui ' + styles.close}
+                    aria-label={
+                      current ? 'Close worksheet' : 'Close ' + t.title
+                    }
+                    title={'Close ' + t.title + (current ? ' · Alt W' : '')}
+                    disabled={v.pending}
+                    onClick={() =>
+                      send({ type: 'close', id: t.id, digest: t.digest })
+                    }
+                  >
+                    <I n="x" />
+                  </button>
+                )}
+              </div>
+            )
+          })}
         </div>
         {writer && (
-          <div className={styles.tools}>
-            <button
-              className="ui"
-              aria-label="New worksheet"
-              title="New worksheet · Alt N"
-              disabled={v.pending}
-              onClick={() => send({ type: 'new' })}
-            >
-              +
-            </button>
-            <button
-              className="ui"
-              aria-label="Worksheet actions"
-              title="Worksheet actions"
-              disabled={v.pending}
-              onClick={() => set('actions')}
-            >
-              •••
-            </button>
-            <button
-              className="ui"
-              aria-label="Close worksheet"
-              title={
-                tab.pinned ? 'Unpin before closing' : 'Close worksheet · Alt W'
-              }
-              disabled={v.pending || tab.pinned}
-              onClick={close}
-            >
-              <I n="x" />
-            </button>
-          </div>
+          <button
+            className={'ui ' + styles.add}
+            aria-label="New worksheet"
+            title="New worksheet · Alt N"
+            disabled={v.pending}
+            onClick={() => send({ type: 'new' })}
+          >
+            <I n="plus" />
+          </button>
         )}
       </div>
       {panel === 'take' ? (
@@ -310,7 +283,6 @@ export function Tabs({
                 <button
                   className="ui tool"
                   onClick={() => {
-                    found(session.current!.detachedDrafts())
                     set('trash')
                   }}
                 >
@@ -385,6 +357,40 @@ export function Tabs({
             )}
           </dialog>
         )
+      )}
+    </>
+  )
+}
+
+export function WorksheetNotices({
+  worksheet,
+}: {
+  worksheet: ReturnType<typeof useWorksheet>
+}) {
+  const { v } = worksheet
+  const writer = v.board?.writer
+  return (
+    <>
+      {' '}
+      {!writer && (
+        <div className={styles.reader} role="status">
+          <span>
+            <b>Read-only</b> · Refresh for the latest saved worksheets. Live
+            checking belongs to the editor.
+          </span>
+          <button
+            className="ui tool primary"
+            disabled={v.pending}
+            onClick={() => worksheet.setPanel('take')}
+          >
+            Take over
+          </button>
+        </div>
+      )}
+      {v.tabError && (
+        <div className="banner" role="alert">
+          {v.tabError}
+        </div>
       )}
     </>
   )

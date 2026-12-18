@@ -258,13 +258,16 @@ export function start(
       }
       if (!auth || !board.writer) return
       if (action.type === 'close') {
-        if (action.id !== active || current().state.conflict)
+        // A background tab can be closed without switching Monaco to it.
+        // Never flush the foreground editor on behalf of a different document.
+        const closing = slots.get(action.id)
+        if (closing?.state.conflict)
           throw Error('Resolve the worksheet conflict before closing.')
-        ed.updateOptions({ readOnly: true })
-        await doc.save('manual')
-        if (doc.locked)
+        if (action.id === active) ed.updateOptions({ readOnly: true })
+        await closing?.doc.save('manual')
+        if (closing?.doc.locked)
           throw Error('Wait for Saved before closing this worksheet.')
-        action = { ...action, digest: doc.base }
+        if (closing) action = { ...action, digest: closing.doc.base }
       }
       if (disposed || !board.writer) return
       const result = await api('change', {

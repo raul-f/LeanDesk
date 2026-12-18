@@ -1,0 +1,765 @@
+#root {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.row,
+.caption,
+header,
+header nav,
+.bar,
+.rail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.spread,
+.bar,
+.rail {
+  justify-content: space-between;
+}
+small,
+.meta {
+  color: var(--soft);
+  font: 13px/1.5 var(--ui);
+}
+h1 {
+  font: clamp(32px, 2.65vw, 45px) / 1.25 var(--book);
+  letter-spacing: -0.045em;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+button.ui.tool {
+  font-size: 13px;
+}
+svg.ico {
+  width: 16px;
+  height: 16px;
+}
+header {
+  background: var(--deep);
+  color: #f7fffc;
+  padding: 0 3.15%;
+  height: 66px;
+  flex: none;
+  gap: 36px;
+  font-size: 14px;
+}
+.brand {
+  font: 25px var(--book);
+  letter-spacing: -1.25px;
+  gap: 10px;
+}
+.brand svg {
+  width: 32px;
+}
+header nav {
+  height: 100%;
+  gap: 5px;
+}
+header nav button.ui {
+  height: 100%;
+  padding: 8px 12px;
+  border-radius: 0;
+}
+header nav button[aria-current] {
+  box-shadow: inset 0 -3px color-mix(in srgb, var(--accent) 35%, white);
+  font-weight: 700;
+}
+header button.ui.icon {
+  color: inherit;
+  width: 34px;
+  height: 34px;
+}
+header button.ui:hover:not(:disabled),
+header button.ui[aria-pressed='true'] {
+  color: white;
+  background: #ffffff1c;
+}
+header button.ui:focus-visible {
+  outline-color: white;
+  outline-offset: -2px;
+}
+header button.ui.home:hover {
+  background: transparent;
+}
+.headTools {
+  margin-left: auto;
+  gap: 4px;
+}
+.pipe {
+  height: 21px;
+  width: 1px;
+  background: #ffffff48;
+  margin: 0 15px 0 10px;
+}
+header button.connection {
+  padding: 7px 8px;
+  font-size: 13px;
+  gap: 9px;
+  white-space: nowrap;
+  position: relative;
+}
+header button.connection:disabled {
+  opacity: 0.8;
+}
+.connection .ico {
+  width: 14px;
+  height: 14px;
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d1e7e3;
+  box-shadow: 0 0 0 3px #ffffff1c;
+}
+.dot.failed {
+  background: #ffab86;
+}
+.dot.waiting {
+  background: #ffdf95;
+}
+.playPage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.playPage[data-covered='true'] {
+  position: absolute;
+  inset: 66px 0 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.work {
+  --bar: 56px;
+  --rail: 46px;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  width: min(94%, 1920px);
+  padding-bottom: 2.5vh;
+  height: 100%;
+  min-height: 420px;
+  margin: auto;
+}
+.workspace {
+  height: clamp(78px, 11vh, 115px);
+  flex: none;
+  position: relative;
+}
+.workspace .wave,
+.backdrop .wave {
+  position: absolute;
+  left: 21%;
+  width: 42%;
+  height: 100%;
+  color: var(--accent);
+  opacity: 0.32;
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    black 30%,
+    black 70%,
+    transparent
+  );
+  pointer-events: none;
+}
+.actions {
+  gap: 4px;
+  flex: none;
+}
+.actions .ui {
+  position: relative;
+}
+.actions b {
+  font-size: 10px;
+  border-radius: 50%;
+  padding: 0 4px;
+  background: var(--accent);
+  color: var(--card);
+}
+button.ui.icon[aria-label='Worksheet actions'] svg {
+  stroke-width: 3;
+}
+.desk {
+  display: grid;
+  --gap: 18px;
+  grid-template-columns: clamp(
+      355px,
+      calc(var(--split, 57%) - var(--gap) / 2),
+      calc(100% - 340px - var(--gap))
+    ) var(--gap) minmax(0, 1fr);
+  flex: 1;
+  min-height: 295px;
+}
+.divider {
+  cursor: col-resize;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  user-select: none;
+}
+.divider::before {
+  content: '';
+  width: 3px;
+  height: 52px;
+  border-radius: 2px;
+}
+.divider:hover::before,
+.divider:focus-visible::before,
+.divider:active::before {
+  background: var(--accent);
+}
+.divider:focus-visible {
+  outline: none;
+}
+.editor,
+.viewer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  box-shadow: var(--shadow);
+  border-radius: 15px;
+  overflow: hidden;
+}
+.bar {
+  height: var(--bar);
+  padding: 0 22px;
+  border-bottom: 1px solid var(--rule);
+  flex: none;
+}
+.documents:has([aria-label='Worksheets']) {
+  padding: 0;
+}
+.documents strong {
+  font-size: 14px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.bar h2 {
+  font: 22px/1.1 var(--book);
+  letter-spacing: -0.045em;
+}
+.seg button[aria-pressed='true'] {
+  font-weight: 700;
+}
+.seg .ico {
+  width: 15px;
+  height: 15px;
+}
+.rail {
+  flex: none;
+  min-height: var(--rail);
+  border-top: 1px solid var(--rule);
+  padding: 0 21px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.rail small {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.editor .rail small {
+  gap: 5px;
+}
+.editor {
+  container-type: inline-size;
+}
+@container (max-width:590px) {
+  .editor .about .setup span {
+    display: none;
+  }
+  .editor .about button[aria-label='Help'] span {
+    display: none;
+  }
+}
+.about {
+  font-size: 11px;
+  gap: 10px;
+  min-width: 0;
+}
+.about button.ui,
+.about select {
+  font-size: inherit;
+  white-space: nowrap;
+  gap: 4px;
+  min-width: 0;
+}
+.about .setup {
+  padding: 5px;
+  gap: 0;
+}
+.about .ico {
+  width: 13px;
+  height: 13px;
+}
+.about select {
+  max-width: 110px;
+  padding: 4px;
+}
+.viewer .rail {
+  padding-inline: 15px;
+  gap: 3px;
+}
+.viewer .rail .ui {
+  padding: 5px 7px;
+}
+.viewer .rail small {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.viewer .copy {
+  color: var(--accent);
+}
+#code .current-line.current-line-margin {
+  box-shadow: inset 3px 0 var(--accent);
+}
+#code .monaco-editor .line-numbers {
+  font-size: 0.91em;
+}
+.scroll {
+  padding: clamp(18px, 2vw, 36px);
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.goal {
+  padding: 20px 23px;
+  border-radius: 10px;
+  background: var(--tint);
+  color: var(--accent);
+}
+.goal .caption {
+  font: 700 11px/1.4 var(--ui);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.goal .caption small {
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.goal .formula {
+  display: flex;
+  align-items: baseline;
+  margin-top: 12px;
+  gap: 0.58em;
+}
+.formula,
+.ctx {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.formula {
+  font: calc(var(--proof-size) * 1.26) / 1.5 var(--proof);
+}
+.turn {
+  font-family: Georgia, serif;
+  color: var(--accent);
+}
+:not(.goal) > .formula .turn {
+  margin-right: 0.55em;
+}
+.branch {
+  font: 13px/1.5 var(--code);
+  color: var(--accent);
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.scroll details {
+  margin-top: 23px;
+}
+summary {
+  cursor: pointer;
+}
+.scroll summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 0;
+  font: italic 17px/1.32 var(--book);
+  list-style: none;
+}
+.scroll summary::-webkit-details-marker {
+  display: none;
+}
+.scroll summary .ico {
+  color: var(--soft);
+  width: 15px;
+}
+.scroll details:not([open]) summary .ico {
+  transform: rotate(-90deg);
+}
+.scroll summary:hover {
+  color: var(--accent);
+}
+.scroll summary:focus-visible {
+  outline: 2px solid var(--accent);
+  border-radius: 4px;
+}
+.ctx {
+  font: var(--proof-size) / 1.76 var(--proof);
+  margin: 10px 0 0 21px;
+}
+.ctx > div {
+  display: flex;
+  align-items: baseline;
+}
+.ctx .bound {
+  min-width: 2.25em;
+  max-width: 48%;
+}
+.colon {
+  color: var(--soft);
+  margin-inline: 0.32em;
+}
+.messages {
+  border-top: 1px solid var(--rule);
+  padding-top: 15px;
+}
+.messages summary small {
+  font: 12px/1.25 var(--ui);
+  padding: 1px 6px;
+  background: var(--paper);
+  border-radius: 4px;
+}
+.messages > small {
+  padding: 10px 0 6px 22px;
+  display: flex;
+}
+.clear .ico {
+  color: var(--accent);
+}
+.muted {
+  font-size: 14px;
+  line-height: 1.7;
+}
+.state pre {
+  font-family: var(--code);
+  font-size: var(--code-size);
+}
+#toast {
+  z-index: 5;
+  max-width: 90vw;
+  white-space: nowrap;
+}
+.work.focused {
+  --bar: 51px;
+  --rail: 40px;
+  width: 100%;
+  max-width: none;
+  padding: clamp(16px, 2.35vh, 30px) 2.2%;
+}
+.focused .desk {
+  --gap: clamp(16px, 1.55vw, 30px);
+  max-width: 1920px;
+  width: 100%;
+  margin: auto;
+}
+.focused .bar {
+  padding-inline: 15px;
+}
+.focused .bar.documents {
+  padding-inline: 6px 7px;
+  gap: 0;
+}
+.focused .bar.documents:has([aria-label='Worksheets']) {
+  padding-left: 0;
+}
+.focused .actions {
+  border-left: 1px solid var(--rule);
+  padding-left: 6px;
+  gap: 0;
+}
+.focused .actions button.ui {
+  padding: 6px;
+  width: 34px;
+  height: 34px;
+}
+.focused .actions span {
+  display: none;
+}
+.focused .scroll {
+  padding: clamp(18px, 1.65vw, 32px);
+}
+.focused .scroll details {
+  margin-top: 18px;
+}
+.backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+.backdrop .wave {
+  mask: none;
+  width: 124%;
+  left: -3%;
+  top: -7%;
+  height: 116%;
+  opacity: 0.26;
+}
+.backdrop path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.12px;
+}
+@media (max-height: 800px) {
+  .work {
+    --bar: 49px;
+    --rail: 40px;
+  }
+  .workspace {
+    height: 72px;
+  }
+  .scroll {
+    padding: 19px;
+  }
+  .scroll details {
+    margin-top: 17px;
+  }
+}
+@media (max-width: 1230px) {
+  .work {
+    width: 96%;
+  }
+  .desk {
+    --gap: 12px;
+  }
+  .workspace .wave {
+    left: 29%;
+  }
+  .bar {
+    padding: 0 15px;
+  }
+  .actions span {
+    display: none;
+  }
+  .actions button.ui {
+    padding: 6px;
+    width: 32px;
+    height: 32px;
+  }
+  .actions b {
+    position: absolute;
+    top: -3px;
+    right: -1px;
+  }
+  .rail {
+    padding-inline: 12px;
+  }
+  .about .setup span {
+    display: none;
+  }
+}
+@media (max-width: 1020px) {
+  header {
+    padding: 0 2%;
+    gap: 10px;
+  }
+
+  .seg button.ui {
+    padding-inline: 7px;
+  }
+  .seg button .ico {
+    display: none;
+  }
+  .scroll {
+    padding: 15px;
+  }
+  .goal {
+    padding: 17px;
+  }
+  .about button[aria-label='Help'] span {
+    display: none;
+  }
+}
+@media (max-width: 850px) {
+  .work,
+  .work.focused {
+    height: auto;
+    min-height: 100%;
+    padding-bottom: 22px;
+  }
+  .desk {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .divider {
+    display: none;
+  }
+  .editor {
+    height: 555px;
+  }
+  .viewer {
+    min-height: 390px;
+  }
+  .viewer .scroll {
+    overflow: visible;
+    flex: auto;
+  }
+  .viewer .rail {
+    margin-top: auto;
+  }
+  .workspace .wave {
+    position: static;
+    flex: 1;
+    min-width: 0;
+    height: 65%;
+  }
+  h1 {
+    font-size: 30px;
+  }
+  .focused .editor {
+    height: 608px;
+  }
+  .backdrop {
+    max-height: 1160px;
+  }
+  .pipe,
+  .connection span {
+    display: none;
+  }
+  header button.connection {
+    padding: 6px;
+  }
+  header nav button.ui {
+    padding: 8px;
+  }
+}
+@media (max-width: 640px) {
+  header {
+    height: 93px;
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 6px;
+    padding: 0 3%;
+  }
+  .headTools {
+    gap: 2px;
+  }
+  header button.connection {
+    position: absolute;
+    right: 3%;
+    top: 54px;
+  }
+  .playPage[data-covered='true'] {
+    inset-block-start: 93px;
+  }
+  header nav {
+    height: 36px;
+    width: 100%;
+    margin-top: 7px;
+    order: 1;
+    justify-content: center;
+  }
+  header nav button.ui {
+    padding-inline: 10px;
+  }
+  .brand {
+    gap: 5px;
+  }
+  h1 {
+    font-size: 25px;
+  }
+  .workspace {
+    height: 60px;
+    gap: 3px;
+  }
+  .workspace .wave {
+    height: 56%;
+  }
+  .work {
+    --rail: 44px;
+  }
+  .editor {
+    height: clamp(420px, 64dvh, 560px);
+  }
+  .work.focused {
+    padding: 12px 2% 36px;
+  }
+  .focused .editor {
+    height: clamp(465px, 68dvh, 600px);
+  }
+  .focused .actions button.ui {
+    width: 28px;
+  }
+  .bar,
+  .focused .bar {
+    padding-inline: 10px;
+  }
+  .bar h2 {
+    font-size: 20px;
+  }
+  .documents strong {
+    font-size: 12px;
+  }
+  .scroll,
+  .focused .scroll {
+    padding: 15px;
+  }
+  .goal .formula {
+    font-size: var(--proof-size);
+  }
+  .ctx {
+    margin-left: 8px;
+    font-size: min(18px, var(--proof-size));
+  }
+  .scroll summary {
+    font-size: 16px;
+  }
+  .rail,
+  .viewer .rail {
+    padding-inline: 9px;
+  }
+  .viewer .rail .ui {
+    padding: 5px;
+    gap: 4px;
+  }
+  .rail small {
+    font-size: 12px;
+  }
+  .about {
+    gap: 4px;
+  }
+  .about .ico {
+    width: 16px;
+    height: 16px;
+  }
+  .backdrop path {
+    stroke-width: 0.85px;
+  }
+}
+@media (max-width: 370px) {
+  header .brand {
+    font-size: 21px;
+  }
+  header button.ui.icon {
+    width: 29px;
+  }
+  header nav {
+    justify-content: start;
+  }
+  .about select {
+    max-width: 70px;
+  }
+  .viewer .rail small {
+    max-width: 90px;
+  }
+}

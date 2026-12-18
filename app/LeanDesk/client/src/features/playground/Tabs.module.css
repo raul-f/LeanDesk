@@ -1,57 +1,109 @@
 .strip,
 .list,
-.tools,
+.tab,
 .reader {
   display: flex;
   align-items: center;
 }
 .strip {
-  gap: 8px;
-  margin: 0 0 10px;
+  padding: 0 12px;
+  gap: 4px;
   min-width: 0;
+  color: var(--soft);
+  font-size: 13px;
+  flex: 1;
+  align-self: stretch;
 }
 .list {
+  min-width: 0;
   gap: 4px;
   overflow-x: auto;
   scrollbar-width: thin;
-  padding: 3px;
+  padding-block: 2px;
+}
+.tab {
   min-width: 0;
-}
-.strip button.tab {
-  border: 1px solid var(--rule);
-  border-radius: 9px;
-  padding: 8px 14px;
-  font-size: 0.89rem;
+  max-width: 190px;
   flex: none;
-  color: var(--soft);
-  background: var(--card);
+  border-radius: 7px;
+  padding: 0 5px 0 1px;
 }
-.tab span,
+.tab:hover {
+  background: var(--sub);
+}
+.tab[data-current='true'] {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: bold;
+}
+.tab button:global(.ui) {
+  min-width: 0;
+  padding: 8px 9px;
+  gap: 7px;
+}
+.strip button:global(.ui):focus-visible {
+  outline-offset: -2px;
+}
+.strip svg {
+  width: 15px;
+  height: 15px;
+}
+.tab button:global(.ui).close {
+  width: 23px;
+  height: 28px;
+  flex: none;
+  padding: 0;
+  margin-left: -5px;
+}
+.tab button.close:hover:not(:disabled) {
+  background: var(--strong);
+}
+.strip button.add {
+  width: 30px;
+  height: 32px;
+  flex: none;
+}
+.strip .add svg {
+  width: 18px;
+  height: 18px;
+}
+.title,
 .actions span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: min(34vw, 15rem);
 }
-.strip button[aria-pressed='true'] {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--tint);
-  font-weight: 600;
+@media (max-width: 1230px) {
+  .strip {
+    padding-inline: 6px;
+  }
 }
-.tools {
-  gap: 4px;
-  flex: none;
+@media (max-width: 1020px) {
+  .tab button:global(.ui) {
+    padding: 7px;
+    gap: 5px;
+  }
+  .strip {
+    font-size: 12px;
+    gap: 1px;
+  }
+  .tab {
+    max-width: min(170px, 48vw);
+  }
+  .tab button:global(.ui).close {
+    width: 21px;
+  }
 }
-.tools button:global(.ui) {
-  width: 34px;
-  height: 34px;
-  color: var(--soft);
-  font-size: 0.9rem;
-}
-.tools button:first-child {
-  font-size: 1.5rem;
-  color: var(--accent);
+@media (max-width: 640px) {
+  .list {
+    gap: 1px;
+  }
+  .strip button.add {
+    width: 24px;
+  }
+  .tab {
+    max-width: 36vw;
+  }
 }
 .reader {
   gap: 12px;
