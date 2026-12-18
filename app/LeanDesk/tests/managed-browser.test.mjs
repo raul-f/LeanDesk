@@ -105,6 +105,72 @@ test('managed browser sessions', async (t) => {
   }
   const selected = async (page, name) =>
     expect(button(page, name)).toHaveAttribute('aria-pressed', 'true')
+  await t.test('reopen shortcuts after and during a close', async (t) => {
+    const { config } = await cluster(t)
+    const { page, port, edit } = await launch(t, config)
+    const { post } = await connect(port)
+    await button(page, 'New worksheet').click()
+    await selected(page, 'Worksheet 2')
+    await edit('-- distinct')
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+    const original = await post('load')
+    const restored = async () => {
+      await selected(page, 'Worksheet 2')
+      await expect(page.locator('#code .view-lines')).toContainText('distinct')
+      assert.equal((await post('load')).id, original.id)
+    }
+    for (const key of ['Alt+r', 'Alt+u']) {
+      await page.keyboard.press('Alt+w')
+      await selected(page, 'Worksheet 1')
+      await editor(page).focus()
+      await page.keyboard.press(key)
+      await restored()
+    }
+
+    // Hold the close until the shortcut has reached the page.
+    const quickReopen = async (key, reject = false) => {
+      const release = Promise.withResolvers()
+      const closing = page.waitForRequest('**/api/change')
+      await page.route(
+        '**/api/change',
+        async (route) => {
+          await release.promise
+          if (reject)
+            await route.fulfill({
+              status: 409,
+              json: { error: 'Close denied' },
+            })
+          else await route.continue()
+        },
+        { times: 1 },
+      )
+      await button(page, 'Close worksheet').click()
+      await closing
+      try {
+        await page.keyboard.press(key)
+      } finally {
+        release.resolve()
+      }
+      await expect(button(page, 'Worksheet actions')).toBeEnabled()
+    }
+    await quickReopen('Alt+r')
+    await restored()
+
+    // A failed or discarded close must never restore the older Worksheet 2.
+    await button(page, 'Close worksheet').click()
+    await selected(page, 'Worksheet 1')
+    await quickReopen('Alt+u', true)
+    await expect(page.getByText('Close denied')).toBeVisible()
+    await selected(page, 'Worksheet 1')
+    await button(page, 'New worksheet').click()
+    await quickReopen('Alt+u')
+    await selected(page, 'Worksheet 1')
+    await expect(
+      page.getByRole('group', { name: 'Worksheets' }).getByRole('button'),
+    ).toHaveCount(1)
+    await page.keyboard.press('Alt+u')
+    await restored()
+  })
   await t.test(
     'switch with delayed save, independent undo, pin, rename, order, refresh and restore',
     async (t) => {

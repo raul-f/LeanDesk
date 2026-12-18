@@ -10,6 +10,10 @@ Migration 002 adds lease ownership to the Alpha 2 database. Keep the same Compos
 
 Basic Trash arrived with Close. Edited worksheets expire seven days after closing. Retention settings, backups and archive recovery are still pending. Temporary and explicit --data fixtures remain single-document.
 
+### Alpha 3 shortcut fix
+
+Raul reported that Alt+R failed while reopening from the menu worked. The app now accepts Alt+U as the primary shortcut and keeps Alt+R as an alias. A reopen pressed during Close waits for that specific worksheet. An untouched worksheet or a failed close leaves earlier Trash entries alone.
+
 ## Evidence
 
 Raul reported that the Alpha 2 checks passed. Alpha 3 verification on Linux used Node 24.24.0, Lean 4.37.0, PostgreSQL 17.12 and Chromium with disposable data. Cases include migration from 001, fresh installation, identical sources, delayed saves across switches and takeover, local draft recovery, undo, refresh, expiry, final-tab replacement and a production server restart. Windows and Docker Desktop need local verification. Full Mathlib testing remains part of the later checking and stabilization work.

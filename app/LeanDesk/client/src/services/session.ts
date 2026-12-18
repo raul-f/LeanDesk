@@ -223,14 +223,25 @@ export function start(
     if (disposed) return
     slots.set(id, { ...bind(id, data), model: modelFor(data.text) })
   }
-  let pending = false,
-    retrySelection = false
+  let pending: Action['type'] | undefined
+  let retrySelection = false
+  let reopenOnClose = false
+  function reopen() {
+    if (!board?.writer || disposed) return
+    if (pending === 'close') {
+      reopenOnClose = true
+      return
+    }
+    const last = board.trash[0]
+    if (!pending && last) void change({ type: 'restore', id: last.id })
+  }
   async function change(action: Action) {
     if (!board || pending || disposed) return
     if (!board.tabs.some((t) => t.id === active)) return
     const selecting = action.type === 'select'
     if (!selecting && !board.writer) return
-    pending = true
+    pending = action.type
+    let restoreId: string | undefined
     emit({ pending: true, tabError: '' })
     try {
       if (action.type === 'select') {
@@ -269,6 +280,11 @@ export function start(
         closed?.doc.dispose()
         closed?.model.dispose()
         slots.delete(action.id)
+        // Never substitute an older Trash entry if this close discarded
+        // an untouched worksheet. Only undo a confirmed, recoverable close.
+        const closedId = action.id
+        if (reopenOnClose && result.trash.some((t) => t.id === closedId))
+          restoreId = closedId
       }
       publish()
     } catch (e) {
@@ -277,9 +293,11 @@ export function start(
     } finally {
       if (!disposed && action.type === 'close')
         ed.updateOptions({ readOnly: !writable() })
-      pending = false
+      reopenOnClose = false
+      pending = undefined
       emit({ pending: false })
     }
+    if (restoreId) await change({ type: 'restore', id: restoreId })
   }
   async function pulse() {
     if (disposed || beat || !writable() || (!board && view.conflict)) return
@@ -346,6 +364,7 @@ export function start(
   return {
     ed,
     change,
+    reopen,
     // A different writer can close an untouched worksheet while this device
     // has unacknowledged text. Keep those drafts downloadable by identity.
     detachedDrafts() {

@@ -37,7 +37,10 @@ export function Tabs({
     send({ type: 'duplicate', id, text: session.current!.ed.getValue() })
   const pin = () => send({ type: 'pin', id, pinned: !tab.pinned })
   const close = () => send({ type: 'close', id, digest: tab.digest })
-  const reopen = () => send({ type: 'restore', id: trash[0].id })
+  const reopen = () => {
+    set(undefined)
+    session.current?.reopen()
+  }
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
@@ -47,10 +50,18 @@ export function Tabs({
         e.shiftKey ||
         e.isComposing ||
         e.repeat ||
-        v.pending ||
         document.querySelector('dialog[open]')
       )
         return
+      const letter = e.key.toLowerCase()
+      // Reopen can arrive while the close request is still in flight.
+      if (writer && (letter === 'u' || letter === 'r')) {
+        e.preventDefault()
+        e.stopPropagation()
+        reopen()
+        return
+      }
+      if (v.pending) return
       const dir = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
       if (dir) {
         send({
@@ -58,7 +69,7 @@ export function Tabs({
           id: tabs[(index + dir + tabs.length) % tabs.length].id,
         })
       } else if (writer) {
-        switch (e.key.toLowerCase()) {
+        switch (letter) {
           case 'n':
             send({ type: 'new' })
             break
@@ -67,9 +78,6 @@ export function Tabs({
             break
           case 'p':
             pin()
-            break
-          case 'r':
-            if (trash.length) reopen()
             break
           case 'w':
             if (!tab.pinned) close()
@@ -252,9 +260,10 @@ export function Tabs({
                 <button
                   className="ui tool"
                   disabled={!trash.length}
+                  aria-keyshortcuts="Alt+U Alt+R"
                   onClick={reopen}
                 >
-                  Reopen closed <kbd>Alt R</kbd>
+                  Reopen closed <kbd>Alt U</kbd>
                 </button>
                 <button
                   className="ui tool"

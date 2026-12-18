@@ -56,7 +56,9 @@ Use **+** for a new blank worksheet, **•••** for worksheet actions and **�
 | New, duplicate | Alt+N, Alt+J |
 | Pin or unpin | Alt+P |
 | Previous, next | Alt+Up, Alt+Down |
-| Close, reopen last edited worksheet closed | Alt+W, Alt+R |
+| Close, reopen last closed edited worksheet | Alt+W, Alt+U |
+
+Alt+R also reopens a worksheet when the browser receives the shortcut. Use Alt+U if a desktop overlay captures Alt+R. You can press either shortcut immediately after Close. If that close is still pending, LeanDesk will reopen only the worksheet being closed, provided it goes to Trash.
 
 Edited worksheets stay in **Trash** for seven days, even if you erased all the text. Untouched blank worksheets are discarded. Closing the final worksheet creates a blank replacement. Restore from Trash to resume the same worksheet. Browser drafts for closed or missing worksheets can be downloaded separately from Trash on the original device.
 
