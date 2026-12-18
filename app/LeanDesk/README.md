@@ -2,6 +2,8 @@
 
 A private, single-user Lean worksheet with Folio's Goal and Trace views. Choose Docker Compose or native Node and Lean. Both use the same local worksheet and history by default. **Run one server per data folder.** Use trusted Lean code only.
 
+[Release status](APP_STATUS.md) · [Roadmap](ROADMAP.md) · [Design decisions](DECISIONS.md) · [Architecture](ARCHITECTURE.md)
+
 ## Docker quick start
 
 Use Docker Desktop with Linux containers on Windows, or Docker Engine with the Compose plugin on Linux. From the directory containing `compose.yaml` run the following commands. Linux users should first follow the ownership instructions in [DOCKER.md](DOCKER.md).
