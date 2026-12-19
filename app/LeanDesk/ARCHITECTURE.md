@@ -1,4 +1,4 @@
-# LeanDesk 0.7.0-beta.1 · Architecture
+# LeanDesk 0.7.0-beta.2 · Architecture
 
 The app serves one trusted local Playground. Run npm from the LeanDesk application directory. npm workspaces link three packages under one lockfile.
 

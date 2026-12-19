@@ -39,10 +39,9 @@ m.languages.setMonarchTokensProvider('lean4', {
         'tactic',
       ],
       [/\b(sorry|admit)\b/, 'invalid'],
-      [/[A-Z]\w*/, 'type'],
-      [/#\w+|h[₀-₉0-9]*\b|\w+_\w+/, 'name'],
+      [/#\w+/, 'name'],
       [/[→↔←∀∃λ∧∨⊢]|:=/, 'tactic'],
-      [/\w+/, 'identifier'],
+      [/[\wα-ωΑ-Ω₀-₉']+/, 'identifier'],
     ],
     block: [
       [/\/-/, 'comment', '@push'],
@@ -105,7 +104,6 @@ export function palette(dark: boolean) {
     inherit: true,
     rules: Object.entries({
       comment: 'soft',
-      type: 'rust',
       name: 'blue',
       tactic: 'accent',
       keyword: 'violet',

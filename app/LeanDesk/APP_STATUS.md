@@ -1,12 +1,14 @@
 # LeanDesk · Application status
 
-**19 December 2026 · 0.7.0-beta.1 · Last stable 0.6.1.** See the [approved design](DESIGN-0.7.md) for scope and [Windows setup](DOCKER.md) for installation.
+**19 December 2026 · 0.7.0-beta.2 · Last stable 0.6.1.** See the [approved design](DESIGN-0.7.md) for scope and [Windows setup](DOCKER.md) for installation.
 
 ## Current checkpoint
 
+Beta 2 retries an uncertain PostgreSQL save with the original revision and text before saving newer edits. Invalid buffers stay editable and downloadable. After an interrupted worksheet operation, the editor pauses while the client verifies the server selection and editing rights. Keep the tab open during recovery. Download unsaved work before reloading.
+
 The PostgreSQL Playground resumes its selected worksheet, open tabs, order, titles and pins. Each visited worksheet has an independent editor model, cursor, undo stack, save queue, emergency draft and tab history. One browser controls editing and Lean. Other clients can read saved snapshots, download and explicitly take over. Read-only pages refresh on request.
 
-The Lean server keeps up to three virtual documents loaded by default. The worksheet menu offers a shared limit of 1–8 and per-worksheet suspension. Suspension survives restarting the application. It leaves editing and saving available. The managed Playground selects a prepared Mathlib installation automatically, with Core fallback. Beta 1 keeps the Alpha 7 database and archive formats. No schema migration is required.
+The Lean server keeps up to three virtual documents loaded by default. The worksheet menu offers a shared limit of 1–8 and per-worksheet suspension. Suspension survives restarting the application. It leaves editing and saving available. The managed Playground selects a prepared Mathlib installation automatically, with Core fallback. Beta 2 keeps the Alpha 7 database and archive formats. No schema migration is required.
 
 The first editing browser seeds shared appearance and proof settings. PostgreSQL stores these choices, editor options, default worksheet text and Trash retention. Focus, pane widths, section navigation and expanded panels stay local. Existing read-only windows receive fresh settings on reload or takeover.
 
@@ -20,9 +22,11 @@ Raul verified Alpha 4 manually on Windows. His ten-worksheet Docker runs with th
 
 Raul reported that the complete Alpha 7 automated and manual checks passed. Beta 1 adds regression checks for the Trash controls in all eight palette and mode combinations, a delayed dark reload, live per-test timing and group totals. The native Linux Core benchmark with Lean 4.37.0 and the automatic limit measured a 263 ms cold median, a warm median below 1 ms and peak sampled process-tree RSS of 1,326 MiB. These results are specific to this environment.
 
-## Beta 1 acceptance
+Raul reported that the Beta 1 automated suite passed. The remaining brief refresh blink was acceptable in normal use.
 
-Run `npm.cmd --silent run test:all` on Windows with Docker Desktop and prepared Mathlib. Check the two Trash actions in light and dark mode. Reload Settings and the Playground, then restart LeanDesk and confirm the active worksheet, source and saved preferences. Check touch navigation on a tablet when available. Use disposable worksheets for deletion and archive checks.
+## Beta 2 acceptance
+
+Run `npm.cmd --silent run test:all` on Windows with Docker Desktop and prepared Mathlib. The recovery tests use disposable databases and browser profiles. No manual fault injection is needed. During normal use, watch for incorrect save status, stale tabs and unexpected identifier colors.
 
 ## Next increment
 

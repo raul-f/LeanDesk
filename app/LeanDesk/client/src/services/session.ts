@@ -9,7 +9,7 @@ import type {
   Output,
   Point,
 } from '@leandesk/shared'
-import { api, Conflict, explain, setWriter } from './api'
+import { api, Conflict, explain, RequestError, setWriter } from './api'
 import {
   localSettings,
   openingSettings,
@@ -199,13 +199,7 @@ export function start(
     },
   )
   attachHover(ed, lean.current)
-  const disk = first.text
-  if (
-    /^-- Equality under composition\n/.test(disk) &&
-    disk.split('\n')[6]?.trim() === 'rw [h₁]'
-  )
-    jump({ line: 6, character: disk.split('\n')[6].length })
-  else ed.focus()
+  ed.focus()
 
   let changing = false
   ed.onDidChangeModelContent(() => {
@@ -271,7 +265,8 @@ export function start(
     slots.set(id, { ...bind(id, data), model: modelFor(data.text) })
   }
   let pending: Action['type'] | undefined
-  let retrySelection = false
+  let recovering = false
+  let reconciling = false
   let reopenOnClose = false
   function reopen() {
     if (!board?.writer || disposed) return
@@ -289,6 +284,8 @@ export function start(
     if (!selecting && !board.writer) return
     pending = action.type
     let restoreId: string | undefined
+    let sent = false,
+      committed = false
     emit({ pending: true, tabError: '' })
     try {
       if (
@@ -306,7 +303,6 @@ export function start(
         if (disposed) return
         show(action.id)
         if (!board.writer) return
-        retrySelection = true
       }
       if (!auth || !board.writer) return
       if (action.type === 'close') {
@@ -322,13 +318,14 @@ export function start(
         if (closing) action = { ...action, digest: closing.doc.base }
       }
       if (disposed || !board.writer) return
+      sent = true
       const result = await api('change', {
         auth,
         revision: board.revision,
         action,
       })
       if (disposed || !board.writer) return
-      retrySelection = false
+      committed = true
       await fetchSlot(result.active)
       if (disposed || !board.writer) return
       board = result
@@ -362,17 +359,124 @@ export function start(
       }
       publish()
     } catch (e) {
-      if (e instanceof Conflict) retrySelection = false
-      emit({ tabError: explain(e) })
+      if (disposed || (auth && !board.writer)) return
+      const rejected =
+        e instanceof Conflict ||
+        (e instanceof RequestError && [400, 413, 423].includes(e.status))
+      if (sent && (committed || !rejected)) {
+        recovering = true
+        ed.updateOptions({ readOnly: true })
+        await reconcile()
+      } else emit({ tabError: explain(e) })
     } finally {
-      if (!disposed && action.type === 'close')
+      if (!disposed && !recovering && action.type === 'close')
         ed.updateOptions({ readOnly: !writable() })
       reopenOnClose = false
-      pending = undefined
-      emit({ pending: false })
+      if (!recovering) {
+        pending = undefined
+        emit({ pending: false })
+      }
     }
     if (restoreId) await change({ type: 'restore', id: restoreId })
   }
+  function freeze(latest: Board) {
+    if (!board || !board.writer || disposed) return
+    recovering = false
+    pending = undefined
+    emit({ pending: false })
+    board = { ...board, writer: false, generation: latest.generation }
+    preferences?.dispose()
+    emit({
+      settingsPending: false,
+      settingsError: preferences?.dirty()
+        ? 'Editing rights changed. Unsaved settings apply to this tab only.'
+        : '',
+    })
+    setWriter()
+    for (const slot of slots.values()) slot.doc.dispose()
+    readOnly()
+    publish()
+    emit({
+      databaseWarning: '',
+      tabError:
+        'Editing rights changed. This copy is frozen. Download any unsaved text or review it in History after reloading.',
+    })
+  }
+
+  // A lost response is not permission to repeat a structural mutation.
+  // Keep every model until the server confirms membership and ownership.
+  async function reconcile() {
+    if (disposed || !board?.writer || !auth || reconciling) return
+    reconciling = true
+    emit({ pending: true, tabError: 'Verifying worksheet changes…' })
+    try {
+      const renew = () => api('access', { mode: 'renew', ...auth })
+      const latest = await renew()
+      if (disposed || !board.writer) return
+      if (!latest.writer || latest.generation !== auth.generation)
+        return freeze(latest)
+      if (BigInt(latest.revision) < BigInt(board.revision))
+        throw Error('Waiting for the latest worksheet list.')
+      const unchanged = latest.revision === board.revision
+      // If the request is still in flight, advance the revision with a
+      // no-op selection. Only one transaction can win the revision check.
+      const target = unchanged
+        ? await api('change', {
+            auth,
+            revision: latest.revision,
+            action: { type: 'select', id: latest.active },
+          })
+        : latest
+      if (disposed || !board.writer) return
+      await fetchSlot(target.active)
+      if (disposed || !board.writer) return
+      const verified = await renew()
+      if (disposed || !board.writer) return
+      if (!verified.writer || verified.generation !== auth.generation)
+        return freeze(verified)
+      if (
+        verified.revision !== target.revision ||
+        verified.active !== target.active
+      )
+        throw Error('Worksheet selection changed during recovery.')
+      const open = new Set(verified.tabs.map((t) => t.id))
+      for (const [id, slot] of slots)
+        if (!open.has(id) && slot.doc.locked)
+          throw Error('A closed worksheet has unsaved changes.')
+      board = verified
+      const moved = active !== board.active
+      show(board.active)
+      for (const [id, slot] of slots) {
+        if (open.has(id)) continue
+        slot.doc.dispose()
+        slot.model.dispose()
+        slots.delete(id)
+      }
+      cleanHistory()
+      if (!moved) lean.sync()
+      recovering = false
+      pending = undefined
+      reopenOnClose = false
+      ed.updateOptions({ readOnly: false })
+      publish()
+      emit({
+        pending: false,
+        tabError: unchanged
+          ? 'Worksheet change was not applied. Please try again.'
+          : '',
+      })
+    } catch (e) {
+      if (!disposed && board.writer)
+        emit({
+          tabError:
+            explain(e) +
+            ' Editing paused. Retrying automatically. Download unsaved work before reloading.',
+        })
+    } finally {
+      reconciling = false
+    }
+  }
+
   async function pulse() {
     if (
       disposed ||
@@ -382,6 +486,7 @@ export function start(
       (!board && view.conflict)
     )
       return
+    if (recovering) return reconcile()
     beat = true
     const observed = doc,
       previous = doc.base,
@@ -391,24 +496,8 @@ export function start(
       if (board && auth) {
         const latest = await api('access', { mode: 'renew', ...auth })
         if (disposed) return
-        if (!latest.writer) {
-          board = { ...board, writer: false, generation: latest.generation }
-          preferences?.dispose()
-          emit({
-            settingsPending: false,
-            settingsError: preferences?.dirty()
-              ? 'Editing rights changed. Unsaved settings apply to this tab only.'
-              : '',
-          })
-          setWriter()
-          for (const slot of slots.values()) slot.doc.dispose()
-          readOnly()
-          publish()
-          emit({
-            databaseWarning: '',
-            tabError:
-              'Editing rights changed. This copy is frozen. Download any unsaved text or review it in History after reloading.',
-          })
+        if (!latest.writer || latest.generation !== auth.generation) {
+          freeze(latest)
           return
         }
         if (!pending && board.revision === latest.revision) {
@@ -422,15 +511,12 @@ export function start(
             publish()
           }
         }
-        if (!pending) {
-          if (BigInt(latest.revision) > BigInt(board.revision)) {
-            // If the structural reply was lost, never replay a create or close.
-            retrySelection = false
-            emit({
-              tabError:
-                'Worksheet list changed. Refresh to load the latest tabs.',
-            })
-          } else if (retrySelection) void change({ type: 'select', id: active })
+        if (!pending && BigInt(latest.revision) > BigInt(board.revision)) {
+          recovering = true
+          pending = 'select'
+          ed.updateOptions({ readOnly: true })
+          await reconcile()
+          return
         }
         const row = latest.tabs.find((t) => t.id === id)
         if (row) observed.observe(previous, row.digest)
@@ -542,7 +628,7 @@ export function start(
       }
     },
     restore(text: string, draft?: Draft) {
-      if (replacing || !writable() || doc.locked) return false
+      if (replacing || recovering || !writable() || doc.locked) return false
       ed.pushUndoStop()
       ed.executeEdits('history', [
         { range: ed.getModel()!.getFullModelRange(), text },

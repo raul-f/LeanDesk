@@ -42,7 +42,7 @@ const test = base.extend<{ desk: { file: string; url: string } }>({
       for await (const line of lines)
         if (line.includes('Keep this window')) break
       await page.goto(url)
-      await expect(page.getByText('Current goal')).toBeVisible()
+      await exampleGoal(page)
       await expect(page.getByText('No errors or warnings')).toBeVisible()
       await use({ file, url })
       expect(readFileSync(old, 'utf8')).toBe(original)
@@ -281,20 +281,35 @@ test('hover reads a local hypothesis and library documentation from Lean', async
   desk,
 }) => {
   const hover = page.locator('.monaco-hover:visible')
-  await page
-    .locator('.view-line')
-    .nth(6)
-    .getByText('h', { exact: true })
-    .hover()
+  // Monaco can merge neighboring tokens with the same color.
+  async function hoverWord(line: number, word: string) {
+    const point = await page
+      .locator('.view-line')
+      .nth(line)
+      .evaluate((el, word) => {
+        const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+          const start = node.textContent?.indexOf(word) ?? -1
+          if (start < 0) continue
+          const range = document.createRange()
+          range.setStart(node, start)
+          range.setEnd(node, start + 1)
+          const rect = range.getBoundingClientRect()
+          return {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+          }
+        }
+        throw Error('Missing token ' + word)
+      }, word)
+    await page.mouse.move(point.x, point.y)
+  }
+  await hoverWord(6, 'h')
   await expect(hover).toContainText('h₁ : a = b')
   await page.getByRole('button', { name: 'Use dark mode', exact: true }).click()
   await edit(page, '#check List.map')
   await expect(page.getByText('No errors or warnings')).toBeVisible()
-  await page
-    .locator('.view-line')
-    .first()
-    .getByText('.map', { exact: true })
-    .hover()
+  await hoverWord(0, 'map')
   await expect(hover).toContainText('List.map')
   await expect(hover).toContainText('Applies a function')
   await expect
@@ -576,7 +591,7 @@ test('the environment picker preserves the editor and does not rewrite the works
     await expect(page.getByText('No errors or warnings')).toBeVisible()
     await page.reload()
     await expect(picker).toHaveValue('mathlib')
-    await expect(page.getByText('Current goal')).toBeVisible()
+    await exampleGoal(page)
     const math =
       "module\nimport Mathlib.Data.Set.Image\nexample (f : Nat → Nat) : f '' Set.univ = Set.range f := by\n  exact Set.image_univ"
     await page
@@ -713,4 +728,32 @@ test('Folio fits narrow screens and stacks panes without hiding actions', async 
     await expect.poll(fits).toBe(true)
     await page.keyboard.press('Escape')
   }
+})
+
+async function exampleGoal(page: Page) {
+  const editor = page.getByRole('textbox', { name: 'Lean worksheet' })
+  await editor.focus()
+  await page.keyboard.press('Control+Home')
+  for (let line = 0; line < 6; line++) await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('End')
+  await expect(page.getByText('Current goal')).toBeVisible()
+}
+
+test('identifier color ignores spelling and capitalization', async ({
+  page,
+  desk,
+}) => {
+  expect(desk.file).toBeTruthy()
+  await edit(page, "g h h₁ Y Z α h' my_name -- comment")
+  const line = page.locator('.view-line').first()
+  await expect(line).toContainText('my_name')
+  const colors = await line
+    .locator('span')
+    .evaluateAll((spans) =>
+      spans
+        .filter((s) => !s.children.length && s.textContent?.trim())
+        .map((s) => getComputedStyle(s).color),
+    )
+  expect(new Set(colors.slice(0, -1)).size).toBe(1)
+  expect(colors.at(-1)).not.toBe(colors[0])
 })

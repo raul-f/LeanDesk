@@ -1,8 +1,8 @@
-# LeanDesk 0.7.0-beta.1 · Windows and Docker
+# LeanDesk 0.7.0-beta.2 · Windows and Docker
 
-## Updating to Beta 1
+## Updating to Beta 2
 
-Wait for Saved, close the browser tabs and run Stop.cmd. Keep the same Compose project, pgdata and dbkey. Apply the patch from the Learning Lean repository root. Run tests from app/LeanDesk, then run Start.cmd. Beta 1 keeps the Alpha 7 database schema. When starting from an older Alpha 6 database, startup requires a verified recovery copy. If startup fails, inspect `docker compose logs --tail 60 leandesk` and check the host backup directory and available disk space.
+Wait for Saved, close the browser tabs and run Stop.cmd. Keep the same Compose project, pgdata and dbkey. Apply the patch from the Learning Lean repository root. Run tests from app/LeanDesk, then run Start.cmd. Beta 2 keeps the Alpha 7 database schema. When starting from an older Alpha 6 database, startup requires a verified recovery copy. If startup fails, inspect `docker compose logs --tail 60 leandesk` and check the host backup directory and available disk space.
 
 The default writable host bind is `app/LeanDesk-data/backups` under the repository root, outside the PostgreSQL volume and ignored by Git. Start.cmd creates the folder. When launching Compose directly, create the folder first and ensure the container user can write there. To use a different drive, set LEANDESK_BACKUP_ROOT to an absolute path in both launch environments. The container sees /backups. Its Settings hint shows the default host path. Use your override when set.
 

@@ -1,3 +1,4 @@
+import { worksheet } from '@leandesk/shared'
 import type { Environment, Msg, Output, Point } from '@leandesk/shared'
 import { api, Conflict, explain, Superseded, Paused } from './api'
 import { preference, setPreference } from './preferences'
@@ -128,10 +129,16 @@ export function startChecking(
     const order = ++sequence
     syncTimer = window.setTimeout(async () => {
       try {
+        const text = editor.text()
+        if (!worksheet.safeParse(text).success) {
+          blocked = true
+          emit({ checking: 'Checking paused. Invalid worksheet.' })
+          return
+        }
         const r = await api(
           'sync',
           {
-            text: editor.text(),
+            text,
             environment,
             ...(id ? { id, sequence: order } : {}),
           },

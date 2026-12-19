@@ -1,5 +1,6 @@
 import type { Input, Output, SaveKind } from '@leandesk/shared'
-import { Conflict, explain } from './api'
+import { worksheet } from '@leandesk/shared'
+import { Conflict, explain, RequestError } from './api'
 import type { tabHistory } from './tabHistory'
 import { openDrafts, type Draft } from './drafts'
 
@@ -57,7 +58,9 @@ export function openDocument(
   }
   // A lost acknowledgement leaves the server state uncertain even when
   // the user has undone back to the last locally confirmed text.
-  let uncertain = false
+  type Attempt = { text: string; base: string; kind: SaveKind }
+  let uncertain: Attempt | undefined
+  let rejected: string | undefined
   let restoring: Draft | undefined
   const autosaveDelay = 1500
   let editedAt = 0
@@ -77,20 +80,36 @@ export function openDocument(
   }
   // Serialize writes. An acknowledged save may already be behind the editor.
   async function save(kind: SaveKind = 'auto') {
-    if (temporary || disposed || view.conflict) return
+    if (temporary || disposed || view.conflict || readOnly) return
     if (kind !== 'auto') nextSave = kind
     if (saving) return
-    const intent = nextSave
-    nextSave = 'auto'
     clearTimeout(saveTimer)
-    const snapshot = text
+    if (!uncertain) {
+      if (rejected === text) return
+      const parsed = worksheet.safeParse(text)
+      if (!parsed.success) {
+        emit({
+          saved: 'Unsaved',
+          storageError: parsed.error.issues.some(
+            (issue) => issue.code === 'too_big',
+          )
+            ? 'Worksheet exceeds 1,000,000 Unicode characters. Download a copy and shorten it to resume saving.'
+            : 'Invalid worksheet. Remove NUL, CR or malformed Unicode to resume saving.',
+        })
+        return
+      }
+    }
+    // The slot binds write to one worksheet and one writer generation.
+    const attempt = uncertain ?? { text, base, kind: nextSave }
+    const { text: snapshot, kind: intent } = attempt
+    if (!uncertain) nextSave = 'auto'
     saving = true
     try {
       if (snapshot !== disk || uncertain || (managed && view.dirty)) {
         emit({ saved: 'Saving…' })
-        const r = await write({ text: snapshot, base, kind: intent })
+        const r = await write(attempt)
         if (disposed || view.conflict) return
-        uncertain = false
+        uncertain = undefined
         if (snapshot !== disk) history?.record(disk, intent)
         disk = snapshot
         base = r.digest
@@ -124,8 +143,30 @@ export function openDocument(
       if (disposed || view.conflict) return
       if (e instanceof Conflict) conflict(e)
       else {
-        uncertain = first.storage === 'postgres'
-        if (intent !== 'auto') nextSave = intent
+        if (e instanceof RequestError && [400, 413, 422].includes(e.status)) {
+          if (uncertain) {
+            conflict(new Conflict('Could not verify an earlier save.'))
+            return
+          }
+          rejected = snapshot
+          emit({
+            saved: 'Unsaved',
+            storageError:
+              explain(e) +
+              ' Download a copy or edit the worksheet to resume saving.',
+          })
+          if (text !== snapshot) planSave(0)
+          return
+        }
+        // A lease rejection made no change. Let the heartbeat renew it.
+        // An earlier ambiguous write still needs its original snapshot.
+        if (
+          first.storage === 'postgres' &&
+          !(e instanceof RequestError && e.status === 423)
+        )
+          uncertain = attempt
+        else if (!uncertain && intent !== 'auto' && nextSave === 'auto')
+          nextSave = intent
         emit({ saved: 'Unsaved', storageError: explain(e) + ' Retrying save.' })
         planSave(Math.min(10000, 800 * 2 ** retry++))
       }
@@ -168,6 +209,7 @@ export function openDocument(
     },
     edit(value: string) {
       if (disposed) return
+      rejected = undefined
       text = value
       recovery.stash(base, text)
       emit({

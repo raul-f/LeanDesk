@@ -1,4 +1,4 @@
-# Learning Lean · LeanDesk 0.7.0-beta.1
+# Learning Lean · LeanDesk 0.7.0-beta.2
 
 One private Playground with PostgreSQL persistence, Folio, Goal, Trace and optional Mathlib. Open multiple worksheets in one editing window. Other local windows can read saved copies or take over. Only open Lean code you trust.
 

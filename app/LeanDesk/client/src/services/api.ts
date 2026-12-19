@@ -5,6 +5,14 @@ import {
   type Output,
   type Route,
 } from '@leandesk/shared'
+export class RequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+  }
+}
 export class Conflict extends Error {}
 export class Paused extends Error {}
 export class Superseded extends Error {}
@@ -42,7 +50,10 @@ export async function api<K extends Route>(
       headers: { 'Content-Type': 'application/json', 'X-Lean-Desk': '1' },
       signal: requestSignal,
     })
-    v = await r.json()
+    v = await r.json().catch((error) => {
+      if (r.ok || requestSignal.aborted) throw error
+      return { error: 'Request failed (HTTP ' + r.status + ').' }
+    })
   } catch (error) {
     if (
       requestSignal.aborted &&
@@ -64,10 +75,11 @@ export async function api<K extends Route>(
     throw error
   }
   if (!r.ok) {
-    if (r.status === 422) throw new Paused(v.error)
-    if (r.status === 409) throw new Conflict(v.error)
-    if (r.status === 412) throw new Superseded(v.error)
-    throw new Error(v.error)
+    const message = v?.error || 'Request failed (HTTP ' + r.status + ').'
+    if (r.status === 422 && name !== 'save') throw new Paused(message)
+    if (r.status === 409) throw new Conflict(message)
+    if (r.status === 412) throw new Superseded(message)
+    throw new RequestError(message, r.status)
   }
   const data = parseResponse(name, v)
   if (name === 'load' && data && 'workspace' in data) workspace = data.workspace

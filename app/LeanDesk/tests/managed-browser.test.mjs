@@ -125,6 +125,245 @@ test('managed browser sessions', async (t) => {
   }
   const selected = async (page, name) =>
     expect(button(page, name)).toHaveAttribute('aria-pressed', 'true')
+  const draftTexts = (page) =>
+    page.evaluate(() =>
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith('desk.draft.'))
+        .map((key) => JSON.parse(localStorage[key]).text),
+    )
+  await t.test(
+    'rejected save stays downloadable and resumes after correction',
+    async (t) => {
+      const { page, edit, port } = await launch(t)
+      await selected(page, 'Worksheet 1')
+      const { post } = await connect(port)
+      let writes = 0
+      await page.route('**/api/save', (route) => {
+        writes++
+        if (route.request().postDataJSON().text === '-- invalid')
+          return route.fulfill({
+            status: 400,
+            json: { error: 'Invalid source' },
+          })
+        return route.continue()
+      })
+      await edit('-- invalid')
+      await expect(page.getByText(/Invalid source/).first()).toBeVisible()
+      await expect(button(page, 'Download')).toBeEnabled()
+      await editor(page).focus()
+      await page.keyboard.press('Control+s')
+      assert.equal((await post('load')).text, '')
+      assert.deepEqual(await draftTexts(page), ['-- invalid'])
+      await page.keyboard.press('Control+a')
+      await page.keyboard.insertText('-- corrected')
+      await expect
+        .poll(async () => (await post('load')).text)
+        .toBe('-- corrected')
+      assert.equal(writes, 2)
+      await expect.poll(() => draftTexts(page)).toEqual([])
+    },
+  )
+
+  await t.test(
+    'uncommitted close cannot arrive after editing resumes',
+    async (t) => {
+      const { page, port, edit } = await launch(t)
+      await selected(page, 'Worksheet 1')
+      const { post, opening } = await connect(port)
+      let request
+      await page.route(
+        '**/api/change',
+        (route) => {
+          request = route.request().postDataJSON()
+          return route.abort('failed')
+        },
+        { times: 1 },
+      )
+      await button(page, 'Close worksheet').click()
+      await expect(page.getByText(/change was not applied/)).toBeVisible()
+      assert.equal(request.action.type, 'close')
+      await post('change', request, 409)
+      assert.equal((await post('load')).id, opening.id)
+      await edit('-- safe')
+      await expect.poll(async () => (await post('load')).text).toBe('-- safe')
+    },
+  )
+
+  await t.test(
+    'lost PostgreSQL save reply with a newer manual edit',
+    async (t) => {
+      const { page, port, edit } = await launch(t)
+      await selected(page, 'Worksheet 1')
+      const { post, opening } = await connect(port)
+      const release = Promise.withResolvers()
+      const attempts = []
+      await page.route('**/api/save', async (route) => {
+        const { text, base, kind } = route.request().postDataJSON()
+        attempts.push({ text, base, kind })
+        if (attempts.length > 1) return route.continue()
+        const response = await route.fetch()
+        assert.equal(response.status(), 200)
+        await release.promise
+        await route.abort('failed')
+      })
+      try {
+        await edit('-- B')
+        await expect.poll(async () => (await post('load')).text).toBe('-- B')
+        await edit('-- C')
+        assert.deepEqual(await draftTexts(page), ['-- C'])
+      } finally {
+        release.resolve()
+      }
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      const saved = await post('load')
+      assert.equal(saved.id, opening.id)
+      assert.equal(saved.text, '-- C')
+      assert.equal(saved.digest, '2')
+      assert.deepEqual(
+        attempts.map((a) => [a.text, a.base, a.kind]),
+        [
+          ['-- B', '0', 'manual'],
+          ['-- B', '0', 'manual'],
+          ['-- C', '1', 'manual'],
+        ],
+      )
+      assert.deepEqual(await draftTexts(page), [])
+      await expect(page.locator('#code .view-lines')).toContainText('C')
+      assert.deepEqual(
+        await page.evaluate(() =>
+          Object.keys(sessionStorage)
+            .filter((k) => k.startsWith('desk.history.'))
+            .flatMap((k) => JSON.parse(sessionStorage[k]).map((r) => r.text)),
+        ),
+        ['-- B', ''],
+      )
+    },
+  )
+
+  await t.test(
+    'committed close with interrupted read locks the old editor',
+    async (t) => {
+      const { page, port, restart, edit } = await launch(t)
+      await selected(page, 'Worksheet 1')
+      const { post, opening } = await connect(port)
+      await edit('-- first')
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      await button(page, 'New worksheet').click()
+      await selected(page, 'Worksheet 2')
+      await edit('-- second')
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      await restart()
+      await selected(page, 'Worksheet 2')
+      let reads = 0
+      const release = Promise.withResolvers()
+      await page.route('**/api/read', async (route) => {
+        if (++reads === 1)
+          return route.fulfill({
+            status: 503,
+            json: { error: 'Read interrupted' },
+          })
+        await release.promise
+        await route.continue()
+      })
+      await button(page, 'Close worksheet').click()
+      try {
+        await expect.poll(() => reads).toBe(2)
+        assert.equal((await post('load')).id, opening.id)
+        await editor(page).focus()
+        await page.keyboard.insertText('forbidden')
+        await expect(page.locator('#code .view-lines')).not.toContainText(
+          'forbidden',
+        )
+        assert.deepEqual(await draftTexts(page), [])
+      } finally {
+        release.resolve()
+      }
+      await selected(page, 'Worksheet 1')
+      await expect(button(page, 'Worksheet 2')).toHaveCount(0)
+      await expect(page.locator('#code .view-lines')).toContainText('first')
+      await edit('-- resumed')
+      await expect
+        .poll(async () => (await post('load')).text)
+        .toBe('-- resumed')
+    },
+  )
+
+  await t.test(
+    'lost duplicate response creates exactly one independent copy',
+    async (t) => {
+      const { page, port, edit } = await launch(t)
+      await selected(page, 'Worksheet 1')
+      const { post, opening } = await connect(port)
+      await edit('-- original')
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      let changes = 0
+      await page.route('**/api/change', async (route) => {
+        changes++
+        const result = await route.fetch()
+        assert.equal(result.status(), 200)
+        await route.abort('failed')
+      })
+      await menu(page, 'Duplicate')
+      await selected(page, 'Worksheet 1 copy')
+      const copy = await post('load')
+      assert.notEqual(copy.id, opening.id)
+      assert.equal(copy.text, '-- original')
+      assert.equal(changes, 1)
+      await expect(
+        page
+          .getByRole('group', { name: 'Worksheets' })
+          .locator('button[aria-pressed]'),
+      ).toHaveCount(2)
+      await edit('-- changed')
+      await expect
+        .poll(async () => (await post('load')).text)
+        .toBe('-- changed')
+      assert.equal((await post('read', { id: opening.id })).text, '-- original')
+    },
+  )
+
+  await t.test(
+    'takeover during reconciliation keeps the former writer frozen',
+    async (t) => {
+      const { page, port } = await launch(t)
+      await selected(page, 'Worksheet 1')
+      const { post } = await connect(port)
+      const release = Promise.withResolvers()
+      let held = false
+      await page.route(
+        '**/api/change',
+        async (route) => {
+          await route.fetch()
+          await route.abort('failed')
+        },
+        { times: 1 },
+      )
+      await page.route('**/api/read', async (route) => {
+        const result = await route.fetch()
+        held = true
+        await release.promise
+        await route.fulfill({ response: result })
+      })
+      await button(page, 'New worksheet').click()
+      try {
+        await expect.poll(() => held).toBe(true)
+        const client = crypto.randomUUID()
+        const { generation } = await post('access', { mode: 'open', client })
+        const next = await post('access', { mode: 'take', client, generation })
+        assert.equal(next.writer, true)
+      } finally {
+        release.resolve()
+      }
+      await expect(page.getByText(/This copy is frozen/).first()).toBeVisible()
+      await editor(page).focus()
+      await page.keyboard.insertText('forbidden')
+      await expect(page.locator('#code .view-lines')).not.toContainText(
+        'forbidden',
+      )
+      assert.deepEqual(await draftTexts(page), [])
+    },
+  )
+
   await t.test(
     'Trash follows each light and dark palette on a tablet',
     async (t) => {

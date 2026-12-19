@@ -141,6 +141,15 @@ test('isolated PostgreSQL Playground', async (t) => {
       const desk = await open()
       assert.equal(desk.opening.storage, 'postgres')
       assert.equal(desk.opening.workspace, a.id)
+      await desk.post(
+        'save',
+        {
+          text: 'a'.repeat(1_000_000) + '𝔸',
+          base: desk.opening.digest,
+        },
+        400,
+      )
+      assert.equal((await desk.post('load')).digest, desk.opening.digest)
       const { digest } = await desk.post('save', {
         text,
         base: desk.opening.digest,
