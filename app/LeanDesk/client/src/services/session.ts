@@ -5,6 +5,7 @@ import type {
   Action,
   Board,
   Environment,
+  Input,
   Output,
   Point,
 } from '@leandesk/shared'
@@ -16,7 +17,7 @@ import {
   type PreferenceView,
 } from './preferences'
 import type { SettingsData } from '@leandesk/shared'
-import { tabHistory } from './tabHistory'
+import { tabHistory, pruneHistory } from './tabHistory'
 import { startChecking, type CheckState } from './checking'
 import { openDocument, type SaveState } from './document'
 import { openDrafts, type Draft } from './drafts'
@@ -61,6 +62,8 @@ export function warning(storage: string, problem: string) {
     return storage
   return [storage, problem].filter(Boolean).join(' ')
 }
+type WithoutAuth<T> = T extends unknown ? Omit<T, 'auth'> : never
+type ArchiveRequest = WithoutAuth<Input<'archive'>>
 type Slot = {
   doc: ReturnType<typeof openDocument>
   history?: ReturnType<typeof tabHistory>
@@ -90,6 +93,7 @@ export function start(
     container: !!first.container,
     storage: first.storage ?? 'file',
   }
+  let replacing = false
   let disposed = false,
     beat = false
   function emit(p: Partial<View>) {
@@ -107,7 +111,7 @@ export function start(
         )
       : undefined
   function configure(settings: SettingsData) {
-    if (disposed) return
+    if (disposed || replacing) return
     if (board?.writer) preferences?.update(settings)
     else {
       if (!board) saveLocal(settings)
@@ -125,7 +129,11 @@ export function start(
   }
   function bind(id: string, data: { text: string; digest: string }) {
     const workspace = id ? first.workspace + '.' + id : first.workspace
-    const history = id ? tabHistory(workspace) : undefined
+    const history = id
+      ? tabHistory(
+          workspace + (board?.historyKey ? '.' + board.historyKey : ''),
+        )
+      : undefined
     const state: SaveState = {
       saved: '',
       dirty: false,
@@ -150,6 +158,10 @@ export function start(
     )
     return { doc, history, state }
   }
+  function cleanHistory() {
+    if (board?.writer) pruneHistory(first.workspace, board)
+  }
+  cleanHistory()
   const opened = bind(active, first)
   let doc = opened.doc
   const ed = create(el, doc.text, () => {
@@ -270,7 +282,7 @@ export function start(
     if (!pending && last) void change({ type: 'restore', id: last.id })
   }
   async function change(action: Action) {
-    if (!board || pending || disposed) return
+    if (!board || pending || disposed || replacing) return
     if (!board.tabs.some((t) => t.id === active)) return
     const selecting = action.type === 'select'
     if (!selecting && !board.writer) return
@@ -319,6 +331,7 @@ export function start(
       await fetchSlot(result.active)
       if (disposed || !board.writer) return
       board = result
+      cleanHistory()
       show(result.active)
       if (action.type === 'suspend' && action.id === active) lean.sync()
       if (
@@ -360,7 +373,14 @@ export function start(
     if (restoreId) await change({ type: 'restore', id: restoreId })
   }
   async function pulse() {
-    if (disposed || beat || !writable() || (!board && view.conflict)) return
+    if (
+      disposed ||
+      replacing ||
+      beat ||
+      !writable() ||
+      (!board && view.conflict)
+    )
+      return
     beat = true
     const observed = doc,
       previous = doc.base,
@@ -389,6 +409,17 @@ export function start(
               'Editing rights changed. This copy is frozen. Download any unsaved text or review it in History after reloading.',
           })
           return
+        }
+        if (!pending && board.revision === latest.revision) {
+          const expired = board.trash.length !== latest.trash.length
+          if (
+            expired ||
+            JSON.stringify(board.backups) !== JSON.stringify(latest.backups)
+          ) {
+            board = { ...board, backups: latest.backups, trash: latest.trash }
+            if (expired) cleanHistory()
+            publish()
+          }
         }
         if (!pending) {
           if (BigInt(latest.revision) > BigInt(board.revision)) {
@@ -425,11 +456,47 @@ export function start(
       beat = false
     }
   }
+  async function archive(request: ArchiveRequest) {
+    if (!board?.writer || !auth || disposed)
+      throw Error('Only the editing client can manage archives.')
+    if (
+      pending ||
+      preferences?.dirty() ||
+      [...slots.values()].some((slot) => slot.doc.locked)
+    )
+      throw Error('Wait for all worksheets and settings to finish saving.')
+    if (request.mode === 'replace' && request.revision !== board.revision)
+      throw Error('Worksheet list changed. Preview the archive again.')
+    if (request.mode !== 'replace') return api('archive', { ...request, auth })
+    if (replacing) throw Error('Restoration is already in progress.')
+    replacing = true
+    emit({ pending: true })
+    ed.updateOptions({ readOnly: true })
+    try {
+      const result = await api('archive', { ...request, auth })
+      clearInterval(ticker)
+      for (const slot of slots.values()) slot.doc.dispose()
+      preferences?.dispose()
+      readOnly()
+      setWriter()
+      board = { ...board, writer: false }
+      publish()
+      location.reload()
+      return result
+    } catch (e) {
+      replacing = false
+      emit({ pending: false })
+      if (!disposed) ed.updateOptions({ readOnly: !writable() })
+      throw e
+    }
+  }
   const ticker = window.setInterval(pulse, 2200)
   if (writable()) lean.sync()
   else readOnly()
   return {
     ed,
+    managed: !!board,
+    archive,
     configure,
     retrySettings: () => preferences?.flush(),
     change,
@@ -474,7 +541,7 @@ export function start(
       }
     },
     restore(text: string, draft?: Draft) {
-      if (!writable() || doc.locked) return false
+      if (replacing || !writable() || doc.locked) return false
       ed.pushUndoStop()
       ed.executeEdits('history', [
         { range: ed.getModel()!.getFullModelRange(), text },

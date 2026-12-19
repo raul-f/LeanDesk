@@ -13,6 +13,27 @@ const transient = new Set([
   'UND_ERR_CONNECT_TIMEOUT',
 ])
 
+function transportFailure(error) {
+  const code = error.cause?.code ?? error.code
+  if (error.name === 'TimeoutError') return error.name
+  return transient.has(code) ? code : undefined
+}
+
+// One read per expect.poll attempt. A synchronous Compose restart can leave
+// an idle HTTP connection unusable. Never claim the browser's editing lease.
+// Only actual worksheet text can match the expected string. Returning an
+// object lets the existing poll deadline report the last transport error.
+export async function savedTextProbe(port) {
+  try {
+    const { opening } = await connect(port, { close: true, loadTimeout: 2000 })
+    return opening.text
+  } catch (error) {
+    const code = transportFailure(error)
+    if (!code) throw error
+    return { readError: code, message: error.message }
+  }
+}
+
 // The in-container health check can pass before the host port is usable.
 // Only retry the read-only load, never a save or a persistence assertion.
 export async function reconnect(port) {
@@ -26,8 +47,8 @@ export async function reconnect(port) {
         loadTimeout: 2000,
       })
     } catch (error) {
-      const code = error.cause?.code ?? error.code
-      if (!transient.has(code) && error.name !== 'TimeoutError') throw error
+      const code = transportFailure(error)
+      if (!code) throw error
       if (attempt === pauses.length) {
         throw new Error(
           'After recreation, POST /api/load on port ' +
@@ -35,7 +56,7 @@ export async function reconnect(port) {
             ' failed after ' +
             (attempt + 1) +
             ' attempts (' +
-            (code ?? error.name) +
+            code +
             ')',
           { cause: error },
         )
@@ -188,4 +209,34 @@ export async function verifyProduction(t, port, start) {
     action: { type: 'close', id: fresh.active, digest: '0' },
   })
   assert.equal(closed.trash.length, 0)
+  const { content } = await reopened('archive', {
+    mode: 'export',
+    auth: current,
+  })
+  const { summary } = await reopened('archive', {
+    mode: 'preview',
+    content,
+    auth: current,
+  })
+  assert.equal(summary.open, 2)
+  await reopened('save', { base: after.digest, text: '-- after the export' })
+  const { filename } = await reopened('archive', {
+    mode: 'replace',
+    content,
+    auth: current,
+    revision: closed.revision,
+    fingerprint: summary.fingerprint,
+  })
+  assert.match(filename, /^before-restore-/)
+  await reopened(
+    'save',
+    { base: after.digest, text: '-- stale after recovery' },
+    409,
+  )
+  const restored = await connect(port, {
+    writer: true,
+    allowTakeover: false,
+    close: true,
+  })
+  assert.equal(restored.opening.text, saved.text)
 }

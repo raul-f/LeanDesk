@@ -1,13 +1,13 @@
 {
   "name": "@leandesk/server",
-  "version": "0.7.0-alpha.6",
+  "version": "0.7.0-alpha.7",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "esbuild src/main.ts --bundle --external:pg --platform=node --format=esm --target=node22 --outfile=dist/index.mjs"
   },
   "dependencies": {
-    "@leandesk/shared": "0.7.0-alpha.6",
+    "@leandesk/shared": "0.7.0-alpha.7",
     "pg": "8.23.1"
   },
   "devDependencies": {

@@ -48,10 +48,16 @@ test('isolated PostgreSQL Playground', async (t) => {
       false,
     )
     await pool.query('CREATE TABLE preferences(broken int)')
-    await assert.rejects(openPostgres(pool), /already exists/)
+    await assert.rejects(
+      openPostgres(pool, config.backupRoot),
+      /already exists/,
+    )
     assert.equal(await scalar("SELECT to_regclass('documents') AS value"), null)
     await pool.query('DROP TABLE preferences')
-    ;[a, b] = await Promise.all([openPostgres(pool), openPostgres(pool)])
+    ;[a, b] = await Promise.all([
+      openPostgres(pool, config.backupRoot),
+      openPostgres(pool, config.backupRoot),
+    ])
     assert.equal(a.id, b.id)
     assert.equal(
       await scalar('SELECT count(*)::int AS value FROM documents'),
@@ -113,7 +119,7 @@ test('isolated PostgreSQL Playground', async (t) => {
       await pool.query(
         "INSERT INTO schema_version(version,checksum) VALUES(3,'future')",
       )
-      await assert.rejects(openPostgres(pool), /Unsupported/)
+      await assert.rejects(openPostgres(pool, config.backupRoot), /Unsupported/)
       await pool.query('DELETE FROM schema_version WHERE version=3')
       const checksum = await scalar(
         'SELECT checksum AS value FROM schema_version WHERE version=1',
@@ -121,7 +127,7 @@ test('isolated PostgreSQL Playground', async (t) => {
       await pool.query(
         "UPDATE schema_version SET checksum='broken' WHERE version=1",
       )
-      await assert.rejects(openPostgres(pool), /checksum/)
+      await assert.rejects(openPostgres(pool, config.backupRoot), /checksum/)
       await pool.query(
         'UPDATE schema_version SET checksum=$1 WHERE version=1',
         [checksum],
@@ -178,7 +184,7 @@ test('isolated PostgreSQL Playground', async (t) => {
       assert.equal(pool.totalCount, 0)
       await assert.rejects(save(a, '3', 'offline'), { status: 503 })
       start()
-      assert.equal((await openPostgres(pool)).id, a.id)
+      assert.equal((await openPostgres(pool, config.backupRoot)).id, a.id)
       assert.deepEqual(await a.load(), { id, text, digest: '3' })
     },
   )
@@ -280,7 +286,7 @@ test('managed tabs and ownership', async (t) => {
     "UPDATE documents SET source='-- original', revision=7 RETURNING id",
   )
   await pool.query('UPDATE playground_worksheets SET ever_edited=true')
-  const desk = (await openPostgres(pool)).playground
+  const desk = (await openPostgres(pool, config.backupRoot)).playground
   const client = crypto.randomUUID(),
     other = crypto.randomUUID()
   let board = await desk.access({ mode: 'open', client })
@@ -327,7 +333,7 @@ test('managed tabs and ownership', async (t) => {
       )
       await save(id, '7', '-- late')
       assert.equal((await desk.read(copy)).text, '-- original')
-      const reopened = (await openPostgres(pool)).playground
+      const reopened = (await openPostgres(pool, config.backupRoot)).playground
       assert.equal((await reopened.load()).id, copy)
       assert.deepEqual(
         (await reopened.access({ mode: 'renew', ...auth })).tabs.map((x) => [
@@ -421,7 +427,7 @@ test('versioned application settings, preambles and per-closure retention', asyn
   t.after(() => pool?.end())
   const { config } = await cluster(t)
   pool = connectDatabase(config)
-  const desk = (await openPostgres(pool)).playground
+  const desk = (await openPostgres(pool, config.backupRoot)).playground
   const client = crypto.randomUUID(),
     reader = crypto.randomUUID()
   const { defaults } = await import('../shared/src/settings.ts')
@@ -443,7 +449,7 @@ test('versioned application settings, preambles and per-closure retention', asyn
   const value = {
     ...defaults,
     editor: { ...defaults.editor, starter: 'Custom', custom },
-    storage: { days: 3 },
+    storage: { ...defaults.storage, days: 3 },
   }
   const write = { auth, version: 1, value }
   const stale = { status: 409 }
@@ -452,7 +458,10 @@ test('versioned application settings, preambles and per-closure retention', asyn
     stale,
   )
   await assert.rejects(
-    desk.preferences({ ...write, value: { ...value, storage: { days: 0 } } }),
+    desk.preferences({
+      ...write,
+      value: { ...value, storage: { ...defaults.storage, days: 0 } },
+    }),
     { status: 400 },
   )
   const saved = await desk.preferences(write)
@@ -494,7 +503,7 @@ test('versioned application settings, preambles and per-closure retention', asyn
   const next = {
     ...value,
     editor: { ...value.editor, starter: 'Mathlib' },
-    storage: { days: 90 },
+    storage: { ...defaults.storage, days: 90 },
   }
   await desk.preferences({ auth, version: 2, value: next })
   assert.equal((await desk.load()).text, custom)
@@ -508,7 +517,7 @@ test('versioned application settings, preambles and per-closure retention', asyn
   )
   await change({ type: 'restore', id: untouched })
   assert.equal((await desk.load()).text, '')
-  const reopened = (await openPostgres(pool)).playground
+  const reopened = (await openPostgres(pool, config.backupRoot)).playground
   const taken = await reopened.access({
     mode: 'take',
     client: reader,
@@ -519,4 +528,323 @@ test('versioned application settings, preambles and per-closure retention', asyn
     desk.preferences({ auth, version: 3, value: defaults }),
     stale,
   )
+})
+
+test('individual deletion requires a current writer and a closed worksheet ID', async (t) => {
+  const { config } = await cluster(t)
+  const pool = connectDatabase(config)
+  t.after(() => pool.end())
+  const desk = (await openPostgres(pool, config.backupRoot)).playground
+  const client = crypto.randomUUID()
+  let board = await desk.access({ mode: 'open', client })
+  const auth = { client, generation: board.generation }
+  const change = async (action) =>
+    (board = await desk.change({ auth, revision: board.revision, action }))
+  const open = board.active
+  async function closeCopy(text) {
+    await change({ type: 'duplicate', id: open, text })
+    const id = board.active
+    await change({ type: 'close', id, digest: '0' })
+    return id
+  }
+  const first = await closeCopy('-- keep')
+  const revision = board.revision
+  const second = await closeCopy('-- remove')
+  assert.equal(board.trash.length, 2)
+  assert.equal(board.trash[0].title, board.trash[1].title)
+  const action = { type: 'deleteTrashed', id: second }
+  await assert.rejects(change({ ...action, id: open }), { status: 409 })
+  await assert.rejects(desk.change({ auth, revision, action }), { status: 409 })
+  await assert.rejects(
+    desk.change({
+      auth: { ...auth, client: crypto.randomUUID() },
+      revision: board.revision,
+      action,
+    }),
+    { status: 409 },
+  )
+  await change(action)
+  assert.equal(board.active, open)
+  assert.deepEqual(
+    board.trash.map((t) => t.id),
+    [first],
+  )
+  assert.equal(
+    (await pool.query('SELECT 1 FROM documents WHERE id=$1', [second]))
+      .rowCount,
+    0,
+  )
+  await assert.rejects(change(action), { status: 409 })
+  await assert.rejects(change({ type: 'restore', id: second }), { status: 409 })
+  await change({ type: 'restore', id: first })
+  assert.equal((await desk.load()).text, '-- keep')
+})
+
+test('portable archives, safety copies and atomic replacement', async (t) => {
+  const { config } = await cluster(t)
+  const { readFileSync, readdirSync, writeFileSync, rmSync } = await import(
+    'node:fs'
+  )
+  const { join } = await import('node:path')
+  const { inspect } = await import('../server/src/storage/archive.ts')
+  const { pack, unpack } = await import('../server/src/storage/zip.ts')
+  const { sha } = await import('../server/src/digest.ts')
+  const { defaults } = await import('../shared/src/settings.ts')
+  const root = config.backupRoot
+  const pool = connectDatabase(config)
+  t.after(() => pool.end())
+  const store = await openPostgres(pool, root)
+  const desk = store.playground
+  const path = join(root, store.id.slice(3))
+  const client = crypto.randomUUID()
+  let state = await desk.access({
+    mode: 'open',
+    client,
+    seed: defaults.appearance,
+  })
+  const auth = { client, generation: state.generation }
+  const change = async (action) =>
+    (state = await desk.change({ auth, revision: state.revision, action }))
+  const original = state.active
+  const source = '-- ∀ 𝒜\n#check Nat\n'
+  await desk.save({ id: original, base: '0', text: source, auth })
+  await change({ type: 'rename', id: original, title: '../α: Math' })
+  await change({ type: 'pin', id: original, pinned: true })
+  await change({ type: 'suspend', id: original, suspended: true })
+  await change({ type: 'limit', limit: 2 })
+  await change({ type: 'duplicate', id: original, text: source })
+  const duplicate = state.active
+  await change({ type: 'close', id: duplicate, digest: '0' })
+  const expiry = state.trash[0].expires
+  const options = { ...defaults, storage: { days: 30, daily: 3, weekly: 2 } }
+  await desk.preferences({ auth, version: 1, value: options })
+  const { content } = await desk.archive({ mode: 'export', auth })
+  const bytes = Buffer.from(content, 'base64')
+  const { summary } = await desk.archive({ mode: 'preview', content, auth })
+  assert.equal(summary.trash, 1)
+  assert.equal(summary.open, 1)
+  assert.equal(inspect(bytes, Date.parse(expiry) + 1).summary.expired, 1)
+  const restore = () =>
+    desk.archive({
+      mode: 'replace',
+      auth,
+      revision: state.revision,
+      content,
+      fingerprint: summary.fingerprint,
+    })
+  await t.test(
+    'reject corrupt ZIP, tampered source, invalid metadata and foreign ownership',
+    async () => {
+      const files = unpack(bytes)
+      assert.equal(files.get('worksheets/0001.lean').toString(), source)
+      assert.equal(files.size, 5)
+      const tampered = new Map(files)
+      tampered.set('worksheets/0001.lean', Buffer.from('changed'))
+      const bad = [
+        bytes.subarray(1),
+        pack(tampered),
+        Buffer.concat([bytes, Buffer.from('extra')]),
+      ]
+      for (const edit of [
+        (m) => m.version++,
+        (m) => (m.active = duplicate),
+        (m) => (m.worksheets[1].id = original),
+        (m) => m.worksheets[0].position++,
+        (m) => (m.worksheets[0].file = '../danger.lean'),
+        (m) => (m.worksheets[1].expires = m.worksheets[1].closed),
+      ]) {
+        const meta = JSON.parse(files.get('manifest.json'))
+        edit(meta)
+        const map = new Map(files)
+        const raw = Buffer.from(JSON.stringify(meta))
+        map.set('manifest.json', raw)
+        map.set(
+          'checksums.json',
+          Buffer.from(
+            JSON.stringify({
+              manifest: sha(raw),
+              settings: sha(map.get('settings.json')),
+            }),
+          ),
+        )
+        bad.push(pack(map))
+      }
+      for (const data of bad) {
+        await assert.rejects(
+          desk.archive({
+            mode: 'replace',
+            auth,
+            content: data.toString('base64'),
+            revision: state.revision,
+            fingerprint: sha(data),
+          }),
+          { status: 400 },
+        )
+      }
+      const other = { ...auth, client: crypto.randomUUID() }
+      await assert.rejects(desk.archive({ mode: 'export', auth: other }), {
+        status: 409,
+      })
+      await assert.rejects(
+        desk.archive({
+          mode: 'replace',
+          auth,
+          content,
+          revision: state.revision,
+          fingerprint: 'a'.repeat(64),
+        }),
+        { status: 409 },
+      )
+      await assert.rejects(
+        desk.change({
+          auth: other,
+          action: { type: 'emptyTrash' },
+          revision: state.revision,
+        }),
+        { status: 409 },
+      )
+      assert.equal((await desk.read(original)).text, source)
+      assert.equal(
+        readdirSync(path).filter((n) => n.startsWith('before-restore')).length,
+        0,
+      )
+    },
+  )
+  const revision = state.revision
+  await change({ type: 'emptyTrash' })
+  assert.equal(state.trash.length, 0)
+  assert.equal(state.active, original)
+  await assert.rejects(
+    desk.change({ auth, action: { type: 'emptyTrash' }, revision }),
+    { status: 409 },
+  )
+  await desk.save({ id: original, auth, text: '-- later', base: '1' })
+  await desk.preferences({ version: 2, auth, value: defaults })
+  await t.test('rollback after delete, before reinsert', async () => {
+    await pool.query(
+      "ALTER TABLE documents ADD CONSTRAINT refuse_restore CHECK (source='-- later')",
+    )
+    try {
+      await assert.rejects(restore(), /rolled back/)
+    } finally {
+      await pool.query('ALTER TABLE documents DROP CONSTRAINT refuse_restore')
+    }
+    assert.equal((await desk.read(original)).text, '-- later')
+  })
+  await t.test(
+    'restore requires a writable recovery location, ordinary saves survive backup failure',
+    async () => {
+      const badRoot = join(root, 'blocked')
+      writeFileSync(badRoot, 'not a directory')
+      const other = (await openPostgres(pool, badRoot)).playground
+      await other.save({
+        id: original,
+        auth,
+        text: '-- saved despite backup failure',
+        base: '2',
+      })
+      const latest = await other.access({ mode: 'renew', ...auth })
+      assert.match(latest.backups.warning, /backup failed/)
+      await assert.rejects(
+        other.archive({
+          mode: 'replace',
+          auth,
+          content,
+          revision: state.revision,
+          fingerprint: summary.fingerprint,
+        }),
+        /recovery copy failed/,
+      )
+      assert.equal(
+        (await desk.read(original)).text,
+        '-- saved despite backup failure',
+      )
+      rmSync(badRoot)
+    },
+  )
+  const { filename } = await restore()
+  assert.equal(
+    inspect(readFileSync(join(path, filename))).rows[0].source,
+    '-- saved despite backup failure',
+  )
+  await assert.rejects(
+    desk.save({ id: original, auth, base: '4', text: '-- stale' }),
+    { status: 409 },
+  )
+  assert.equal((await desk.access({ mode: 'renew', ...auth })).writer, false)
+  const restored = await desk.access({ mode: 'open', client })
+  assert.equal(restored.writer, true)
+  assert.equal(restored.active, original)
+  assert.equal(restored.tabs[0].pinned, true)
+  assert.equal(restored.tabs[0].suspended, true)
+  assert.equal(restored.limit, 2)
+  assert.equal(restored.tabs[0].title, '../α: Math')
+  assert.equal(restored.trash[0].expires, expiry)
+  assert.equal(restored.trash[0].id, duplicate)
+  assert.deepEqual(restored.preferences.value, options)
+  assert.equal((await desk.read(original)).text, source)
+  assert.equal(
+    readdirSync(path).filter((n) => n.startsWith('daily-')).length,
+    1,
+  )
+  await t.test(
+    'refuse upgrade without safety ZIP and retry after repair',
+    async () => {
+      await pool.query("DELETE FROM preferences WHERE category='release'")
+      const blocked = join(root, 'blocked')
+      writeFileSync(blocked, 'x')
+      await assert.rejects(openPostgres(pool, blocked), /recovery copy failed/)
+      assert.equal(
+        (await pool.query("SELECT * FROM preferences WHERE category='release'"))
+          .rowCount,
+        0,
+      )
+      await openPostgres(pool, root)
+      await openPostgres(pool, root)
+      assert.equal(
+        readdirSync(path).filter((n) => n.startsWith('before-upgrade-')).length,
+        1,
+      )
+    },
+  )
+})
+
+test('daily snapshots follow changed days of use, survive restart and skip unchanged days', async (t) => {
+  const { config } = await cluster(t)
+  const { backups } = await import('../server/src/storage/backups.ts')
+  const { inspect } = await import('../server/src/storage/archive.ts')
+  const { join } = await import('node:path')
+  const { readdirSync, readFileSync } = await import('node:fs')
+  const pool = connectDatabase(config)
+  t.after(() => pool.end())
+  const store = await openPostgres(pool, config.backupRoot)
+  const id = store.id.slice(3)
+  const dir = join(config.backupRoot, id)
+  const db = await pool.connect()
+  try {
+    async function tick(day, source) {
+      await db.query('BEGIN')
+      await db.query('SELECT * FROM playground_state FOR UPDATE')
+      if (source) await db.query('UPDATE documents SET source=$1', [source])
+      const copies = backups(config.backupRoot, id)
+      await copies.automatic(db, new Date('2026-11-' + day + 'T12:00:00Z'))
+      await db.query('COMMIT')
+      assert.equal(copies.info.warning, '')
+      return readdirSync(dir).sort()
+    }
+    assert.deepEqual(await tick('10'), [])
+    const first = await tick('10', '-- first')
+    assert.equal(first.length, 1)
+    assert.deepEqual(await tick('10', '-- second'), first)
+    const next = await tick('11')
+    assert.equal(next.length, 2)
+    assert.equal(
+      inspect(readFileSync(join(dir, next[1]))).rows[0].source,
+      '-- second',
+    )
+    assert.deepEqual(await tick('12'), next)
+    assert.equal((await tick('12', '-- third')).length, 3)
+  } finally {
+    db.release()
+  }
 })

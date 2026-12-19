@@ -73,6 +73,12 @@ export function History({ session, close, download, locked, readOnly }: Props) {
           <I n="x" />
         </button>
       </div>
+      {session.managed && (
+        <p>
+          Saved versions for this browser tab survive a refresh. Closing the tab
+          ends this history. Emergency drafts are kept separately.
+        </p>
+      )}
       {error && (
         <p role="alert" className="alarm">
           {error}

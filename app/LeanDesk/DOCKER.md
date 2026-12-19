@@ -1,8 +1,37 @@
-# LeanDesk 0.7.0-alpha.6 · Windows and Docker
+# LeanDesk 0.7.0-alpha.7 · Windows and Docker
 
-## Updating from Alpha 5
+## Updating from Alpha 6
 
-Wait for Saved, close the old browser tabs and stop the running application before updating. Keep the same Compose project, pgdata and dbkey. Alpha 6 expects both Alpha 5 corrections, including restart recovery. It uses the existing preferences table. Open the updated app first in the browser profile whose appearance and proof settings you want to keep. Apply the patch from the Learning Lean repository root, then run Start.cmd from app/LeanDesk. Download valuable work before testing. Automatic backups are still pending.
+Wait for Saved, close the browser tabs and run Stop.cmd. Keep the same Compose project, pgdata and dbkey. Apply the patch from the Learning Lean repository root. Run tests from app/LeanDesk, then run Start.cmd. On an existing Alpha 6 database startup requires a verified recovery copy. If startup fails, inspect `docker compose logs --tail 60 leandesk` and check the host backup directory and available disk space.
+
+The default writable host bind is `app/LeanDesk-data/backups` under the repository root, outside the PostgreSQL volume and ignored by Git. Start.cmd creates the folder. When launching Compose directly, create the folder first and ensure the container user can write there. To use a different drive, set LEANDESK_BACKUP_ROOT to an absolute path in both launch environments. The container sees /backups. Its Settings hint shows the default host path. Use your override when set.
+
+## All automated tests
+
+From app/LeanDesk with the development server stopped, run this after each patch.
+
+~~~powershell
+npm.cmd --silent run test:all
+~~~
+
+Use Node 22.12+ in the supported range, native Lean 4.37.0 via Elan, Docker Desktop with Linux containers and a prepared Docker Mathlib installation. Windows tries to start Docker Desktop. The command refreshes node_modules from the lockfile, checks types, builds the app, prepares Playwright Chromium and runs the unit, Lean, reconnect, examples, browser, database, managed browser, Docker production and Mathlib suites. A failed install, type check or build stops the run. The remaining suites continue after individual test failures. Any failure produces a nonzero exit code.
+
+Open `test-results/.last-run.json` for the most recent full run. It starts fresh and updates after each step. A status of `running` identifies a run still in progress or interrupted at `currentStep`. A completed run reports `passed` or `failed`.
+
+- `failedTests` contains the suite, individual test name, source location where available, error and stack. Nested failures include their parent names. Browser entries link to local artifacts when available.
+- `failedSteps` covers setup problems, missing reports and failures before individual tests could run. Check this list even if no test names appear.
+
+Only failures and run status are written to the final JSON. A clean run replaces previous errors with empty lists. The terminal shows results as each suite finishes. Each line includes a green PASS or red FAIL, the group and the test name. Failed tests and setup errors include a short message. Skipped tests are omitted. Redirected output and terminals with NO_COLOR use plain text. The --silent option hides npm’s own banner. Run a suite individually for its original verbose output.
+
+~~~powershell
+$report = Get-Content -LiteralPath .\test-results\.last-run.json -Raw -Encoding UTF8 | ConvertFrom-Json
+$report.failedTests | Format-List suite, name, file, line, message
+$report.failedSteps | Format-List
+~~~
+
+Playwright keeps its own last-run IDs and screenshots under `test-results/playwright/`. Standalone browser tests update that folder without replacing the full report. Keep these generated files out of Git. Review local paths, assertion text and command output before sharing.
+
+The Docker Mathlib suite uses the prepared library volume read-only in a separate offline container. For an existing native Mathlib installation use `npm.cmd run test:all -- --native-mathlib`. Missing Mathlib fails the suite. To prepare it, follow the Mathlib instructions below. Docker supplies disposable PostgreSQL databases. Production tests use their own backup directory. No Windows PostgreSQL installation is needed. Manual checks and performance benchmarks stay separate.
 
 ## First launch
 
@@ -29,7 +58,7 @@ Look for healthy db and leandesk services. The first Playground has a blank work
 | dbkey | Random application password and initialization marker |
 | mathlib | Optional Linux Mathlib installation |
 
-Keep pgdata and dbkey together. Do not remove or rename either one. Changing the project name selects a different set of volumes. If an existing Playground looks blank, check the project and mounts before editing. Automatic backups are planned for Alpha 7. Download any work you need to keep independently.
+Keep pgdata and dbkey together. Do not remove or rename either one. Changing the project name selects a different set of volumes. If an existing Playground looks blank, check the project and mounts before editing. Keep independent copies of essential archives on a second disk. See [backup and restoration](README.md#backups-and-archives).
 
 Database setup uses the pinned official PostgreSQL 17.12 bookworm image and its initialization scripts. Only the database container receives the administrator password. The app uses a separate login that owns the leandesk schema. The key volume is read-only for the app. Never print or share the credentials. Use trusted Lean code only. Code runs with the application account's access, including access to the database. Do not expose either service remotely.
 
@@ -67,7 +96,7 @@ Restart LeanDesk and refresh the browser. The PostgreSQL Playground selects the 
 - With Docker running and the image built, a temporary Playground can run without PostgreSQL. Stop the normal app, run the command below and open the loopback URL in your browser. Download work before leaving. Ctrl+C ends the temporary process.
 - The normal app uses port 8765. Stop any conflicting server. To change the port set LEANDESK_PORT in PowerShell before each Compose launch. The native Node option is --port.
 - On Linux the default container UID is 1000. For an existing Mathlib volume keep its original numeric owner via LEANDESK_DOCKER_USER if needed.
-- npm.cmd run test:docker builds the application with a random Compose project, new volumes and a free port. It runs 20 examples, checks takeover, switching and stale requests, then forces container recreation to verify worksheets, pins, suspension, the load limit, shared settings and preambles. The test deletes only its own project volumes. npm.cmd run test:db and npm.cmd run test:db:browser each use a separate disposable database after a native build. The browser test also needs native Lean and Playwright Chromium.
+- npm.cmd run test:docker builds the application with a random Compose project, new volumes and a free port. It runs 20 examples, checks takeover, switching and stale requests, then forces container recreation to verify worksheets, pins, suspension, the load limit, shared settings, preambles and ZIP recovery. The test deletes only its own project volumes. npm.cmd run test:db and npm.cmd run test:db:browser each use a separate disposable database after a native build. The browser test also needs native Lean and Playwright Chromium.
 
 ~~~powershell
 docker compose run --rm --service-ports --no-deps leandesk node server/dist/index.mjs --temporary

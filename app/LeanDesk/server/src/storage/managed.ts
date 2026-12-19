@@ -16,6 +16,7 @@ export function settings(): Database {
   if (process.env.LEANDESK_CONTAINER === '1')
     return {
       host: 'db',
+      backupRoot: '/backups',
       port: 5432,
       password: readFileSync('/run/desk-key/password', 'utf8').trim(),
     }
@@ -23,6 +24,9 @@ export function settings(): Database {
   delete process.env.LEANDESK_DB_PASSWORD
   return {
     host: '127.0.0.1',
+    backupRoot:
+      process.env.LEANDESK_BACKUP_ROOT ||
+      join(app, '..', 'LeanDesk-data', 'backups'),
     port: Number(process.env.LEANDESK_DB_PORT || 55432),
     password,
   }
@@ -49,7 +53,10 @@ export async function openManaged(config: Database | null) {
     if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 4 })
   }
   try {
-    const store = pool ? await openPostgres(pool) : temporary
+    if (pool && !config?.backupRoot) throw Error('Missing backup directory.')
+    const store = pool
+      ? await openPostgres(pool, config!.backupRoot!)
+      : temporary
     // Core requires a working directory and URI. Only the Lean buffer has text.
     dir = mkdtempSync(join(tmpdir(), 'leandesk-'))
     mkdirSync(join(dir, 'Practice'))

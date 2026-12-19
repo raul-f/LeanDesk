@@ -199,6 +199,11 @@ export function Playground({
             Temporary worksheet. Download your work before closing or reloading.
           </div>
         )}
+        {v.board?.backups?.warning && (
+          <div className="banner" role="alert">
+            {v.board.backups.warning}
+          </div>
+        )}
         {v.databaseWarning && !v.storageError && (
           <div className="banner" role="alert">
             {v.databaseWarning}

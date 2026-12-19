@@ -1,4 +1,4 @@
-# LeanDesk 0.7.0-alpha.6 · Architecture
+# LeanDesk 0.7.0-alpha.7 · Architecture
 
 The app serves one trusted local Playground. Run npm from the LeanDesk application directory. npm workspaces link three packages under one lockfile.
 
@@ -55,7 +55,15 @@ Migration 002 adds a writer, expiry and generation to playground_state. All chan
 
 The first client acquires a 30-second lease. It renews every 2.2 seconds and attempts to release on pagehide. On shutdown the server waits for outstanding access transactions and expires only its own client and generation. A still-open tab can renew if it reconnects before a fresh claim. If PostgreSQL stops first, LeanDesk recovers during initialization. It subtracts the fixed 30-second duration from the stored deadline and expires a live lease only when its last grant or renewal predates the current PostgreSQL process. Both timestamps come from PostgreSQL. The conditional update preserves any newer renewal, and the next claim still increments the generation. Revisit this calculation before changing the lease duration. A takeover compares the last observed generation and increments it. Older saves, renewals, releases and Lean requests cannot take control back. These checks coordinate trusted local windows. They do not authenticate users. During a database outage the last known writer may continue local Lean checking. Existing tabs remain in memory and unsaved changes retry. Read-only clients inspect snapshots and never change the persisted selection.
 
-One Monaco editor attaches independent models on demand. Switching cancels the current checking requests and clears markers and proof state, while each document retains its own source and save queue. Closed edited worksheets expire after seven days. Expired rows are excluded from Trash and purged at the next writer acquisition.
+One Monaco editor attaches independent models on demand. Switching cancels the current checking requests and clears markers and proof state, while each document retains its own source and save queue. The Trash retention setting at closure fixes the deadline. Expired rows are excluded from Trash and purged at the next writer acquisition.
+
+## Portable snapshots
+
+The server serializes archive operations under the same row lock as worksheet changes. Export reads all worksheet metadata and source, checking limits and validated application settings. ZIP32 uses DEFLATE, strict local and central directory headers and fixed numbered ASCII filenames. Parsing checks bounded expansion, CRC, SHA-256, valid Unicode, workspace relationships, dates, selection and order without extracting to disk. Preview and replacement both validate the ZIP. A SHA-256 fingerprint binds the replacement request to the preview.
+
+Replacement writes a verified safety file before deletion. One transaction restores the rows, checks the deferred active-document constraint, advances revisions and the lease generation, resets writer ownership and changes the browser history key. Existing drafts remain separate. The route cancels old Lean checks. A later writer must open a new session.
+
+Release metadata in preferences gates startup safety copies under the migration lock. A schema upgrade reads the old layout before applying new SQL. Future migrations must keep a reader for the prior layout. Ordinary backups read committed data in a separate transaction. A failed routine backup leaves saves acknowledged. Host files are written to a private temporary file, flushed, read back and renamed in the same directory. Rotation recognizes daily filenames only in the current workspace folder.
 
 ## Explicit file fixtures
 
@@ -73,6 +81,6 @@ Both server/src and server/dist resolve the application root two levels up. Prod
 
 ## Regression checks
 
-Run npm run check, npm run build, npm test and npm run test:browser. Browser tests create fresh data directories and import an example copy. Set LEANDESK_TEST_DEV=1 to exercise the development middleware instead. LEANDESK_CHROMIUM can point to a compatible local executable. The existing tests include intentionally invalid Lean buffers. These are diagnostics fixtures and are never installed as a worksheet.
+Run `npm run test:all` for a full patch check. Browser tests create fresh data directories and import an example copy. Set LEANDESK_TEST_DEV=1 to exercise the development middleware instead. LEANDESK_CHROMIUM can point to a compatible local executable. The existing tests include intentionally invalid Lean buffers. These are diagnostics fixtures and are never installed as a worksheet.
 
 The example suite in tests/examples/suite.mjs runs against the native source server and the Docker production build. The Docker harness verifies an empty revision-zero database before saving a unique marker, then forces container recreation and checks text, revision, workspace identity and Lean evaluation. The test uses its own temporary Compose project and dedicated port.

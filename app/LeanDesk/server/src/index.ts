@@ -1,3 +1,4 @@
+import { maxArchive } from '@leandesk/shared'
 import { Trace } from './lean/trace'
 import { openManaged, settings } from './storage/managed'
 import type { WorksheetStore } from './storage/store'
@@ -91,7 +92,19 @@ export function serve(
       req.setEncoding('utf8')
       for await (const block of req) {
         size += Buffer.byteLength(block)
-        if (size > 6100000) return json({ error: 'Worksheet too large' }, 413)
+        if (
+          size >
+          (path === '/api/archive' ? (maxArchive * 4) / 3 + 2048 : 6100000)
+        )
+          return json(
+            {
+              error:
+                path === '/api/archive'
+                  ? 'Archive too large'
+                  : 'Worksheet too large',
+            },
+            413,
+          )
         data += block
       }
       let arg: unknown
@@ -236,5 +249,8 @@ export async function launch(dev?: (server: Server) => Promise<Frontend>) {
       process.exitCode = 1
     })
   }
+  // A supervising Node process can request graceful shutdown over IPC
+  // even on Windows, where child.kill() terminates the process directly.
+  if (process.connected) process.once('disconnect', stop)
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(sig, stop)
 }

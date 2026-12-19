@@ -1,5 +1,5 @@
 import { test as base, expect, type Page } from '@playwright/test'
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -31,14 +31,14 @@ const test = base.extend<{ desk: { file: string; url: string } }>({
     const proc = spawn(
       process.execPath,
       [...entry, '--data', data, '--port', port, '--import', old],
-      { stdio: ['ignore', 'pipe', 'inherit'] },
+      { stdio: ['ignore', 'pipe', 'inherit', 'ipc'] },
     )
-    const closed = once(proc, 'close')
+    const exited = once(proc, 'exit')
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('dialog', (d) => d.accept())
     try {
-      const lines = createInterface({ input: proc.stdout })
+      const lines = createInterface({ input: proc.stdout! })
       for await (const line of lines)
         if (line.includes('Keep this window')) break
       await page.goto(url)
@@ -49,13 +49,17 @@ const test = base.extend<{ desk: { file: string; url: string } }>({
       expect(errors).toEqual([])
     } finally {
       await page.close().catch(() => {})
-      if (proc.exitCode === null && !proc.signalCode) {
-        if (process.platform === 'win32')
-          execFileSync('taskkill.exe', ['/PID', String(proc.pid), '/T', '/F'])
-        else proc.kill('SIGTERM')
+      // Let the desk drain its own Lean processes before removing the data.
+      if (proc.connected) proc.disconnect()
+      const watchdog = setTimeout(() => proc.kill('SIGKILL'), 20000)
+      try {
+        const [code, signal] = await exited
+        expect(signal, 'Desk shut down without a forced kill').toBeNull()
+        expect(code, 'Desk exit code').toBe(0)
+      } finally {
+        clearTimeout(watchdog)
+        await rm(root, { recursive: true, force: true, maxRetries: 10 })
       }
-      await closed
-      await rm(root, { recursive: true, force: true, maxRetries: 10 })
     }
   },
 })

@@ -5,6 +5,7 @@ import { chromium, expect } from '@playwright/test'
 import { openManaged, serve } from '../server/dist/index.mjs'
 import { cluster } from './database-cluster.mjs'
 import { connect } from './examples/harness.mjs'
+import { savedTextProbe } from './production.mjs'
 
 test('managed browser sessions', async (t) => {
   const db = await cluster(t)
@@ -65,12 +66,10 @@ test('managed browser sessions', async (t) => {
     async (t) => {
       const { page, edit, port } = await launch(t, db.config)
       await expect(page.getByText('PostgreSQL · Playground')).toBeVisible()
-      const { post, opening } = await connect(port)
+      const { opening } = await connect(port, { close: true })
       assert.equal(opening.text, '')
-      const confirmed = async (text) =>
-        expect
-          .poll(async () => (await post('load')).text, { timeout: 15000 })
-          .toBe(text)
+      const confirmed = (text) =>
+        expect.poll(() => savedTextProbe(port), { timeout: 15000 }).toBe(text)
       await edit(example)
       await confirmed(example)
       await edit('-- second\n' + example)
@@ -247,6 +246,9 @@ test('managed browser sessions', async (t) => {
       }
       await click('Worksheet 1')
       await selected(page, 'Worksheet 1')
+      // The editor switches immediately. The server's active worksheet
+      // changes only when the selection request completes.
+      await expect(button(page, 'Worksheet 1')).toBeEnabled()
       assert.equal((await post('load')).text, '-- keep')
       await editor(page).focus()
       await page.keyboard.press('Control+z')
@@ -488,7 +490,7 @@ test('managed browser sessions', async (t) => {
       await button(page, 'Trash').click()
       await page
         .getByRole('dialog')
-        .getByRole('button', { name: /Worksheet 1/ })
+        .getByRole('button', { name: /Worksheet 1.*Expires/ })
         .click()
       await selected(page, 'Worksheet 1')
       await expect(page.locator('#code .view-lines')).toContainText('keep me')
@@ -741,6 +743,129 @@ test('managed browser sessions', async (t) => {
       await button(page, 'Take over editing').click()
       await expect(page.getByLabel('Revision preview')).toHaveValue('-- draft')
       assert.equal((await post('load')).text, '-- newer')
+    },
+  )
+  await t.test(
+    'tablet Trash deletes one worksheet and keeps the other available to reopen',
+    async (t) => {
+      const { page, edit } = await launch(t, undefined, {
+        viewport: { width: 820, height: 1180 },
+        hasTouch: true,
+      })
+      const tap = (name) => button(page, name).tap()
+      for (const i of [1, 2]) {
+        await selected(page, 'Worksheet ' + i)
+        await edit('-- proof ' + i)
+        await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+        await tap('New worksheet')
+      }
+      await selected(page, 'Worksheet 3')
+      const title = 'W'.repeat(120)
+      await tap('Worksheet 1')
+      await menu(page, 'Rename')
+      await page.getByLabel('Worksheet title').fill(title)
+      await tap('Rename')
+      await selected(page, title)
+      await tap('Worksheet 3')
+      await tap('Close ' + title)
+      await tap('Close Worksheet 2')
+      await expect(button(page, 'Worksheet 2')).toHaveCount(0)
+      await tap('Trash')
+      const remove = 'Delete ' + title + ' permanently'
+      await expect(
+        page.getByText('2 worksheets', { exact: true }),
+      ).toBeVisible()
+      await tap(remove)
+      const dialog = page.getByRole('dialog', { name: 'Delete worksheet?' })
+      await expect(dialog).toContainText('“' + title + '”')
+      assert.ok(
+        await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      )
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      await tap(remove)
+      await tap('Cancel')
+      await tap(remove)
+      await tap('Delete permanently')
+      await expect(button(page, remove)).toHaveCount(0)
+      await expect(page.getByText('1 worksheet', { exact: true })).toBeVisible()
+      await page.getByRole('button', { name: /Worksheet 2.*Expires/ }).tap()
+      await selected(page, 'Worksheet 2')
+      await expect(page.locator('#code .view-lines')).toContainText('proof 2')
+      await tap('Trash')
+      await expect(page.getByText('Trash is empty.')).toBeVisible()
+      await expect(button(page, 'Empty Trash…')).toHaveCount(0)
+    },
+  )
+  await t.test(
+    'Trash confirmation, portable ZIP, verified backup and restore on a tablet',
+    async (t) => {
+      const { page, edit, port } = await launch(t, undefined, {
+        viewport: { width: 820, height: 1180 },
+        hasTouch: true,
+      })
+      const tap = (name) => button(page, name).tap()
+      const saved = () =>
+        expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      await selected(page, 'Worksheet 1')
+      await edit('-- portable α')
+      await saved()
+      await tap('New worksheet')
+      await selected(page, 'Worksheet 2')
+      await edit('-- second')
+      await saved()
+      await tap('Close Worksheet 1')
+      await expect(button(page, 'Worksheet 1')).toHaveCount(0)
+      await tap('Settings')
+      await tap('Storage & recovery')
+      await page.getByLabel('Daily copies').selectOption('14')
+      await expect(page.getByText('Saved to Playground')).toBeVisible()
+      await tap('Back up now')
+      await expect(page.getByText(/Verified copy saved/)).toBeVisible()
+      const download = page.waitForEvent('download')
+      await tap('Export ZIP')
+      const path = await (await download).path()
+      await page
+        .getByLabel('Playground ZIP')
+        .setInputFiles({
+          name: 'broken.zip',
+          mimeType: 'application/zip',
+          buffer: Buffer.from('oops'),
+        })
+      await expect(page.getByText(/Invalid or incompatible/)).toBeVisible()
+      await tap('Trash')
+      await tap('Empty Trash…')
+      await tap('Cancel')
+      await expect(page.getByText('Worksheet 1', { exact: true })).toBeVisible()
+      await tap('Empty Trash…')
+      await tap('Empty Trash')
+      await tap('Trash')
+      await expect(page.getByText('Trash is empty.')).toBeVisible()
+      await tap('Dismiss')
+      await edit('-- after export')
+      await saved()
+      await tap('Settings')
+      await tap('Storage & recovery')
+      const choose = () => page.getByLabel('Playground ZIP').setInputFiles(path)
+      await choose()
+      await expect(
+        page.getByText(/1 open · 1 in Trash · 0 expired/),
+      ).toBeVisible()
+      await tap('Cancel')
+      assert.equal((await connect(port)).opening.text, '-- after export')
+      await choose()
+      await Promise.all([page.waitForEvent('load'), tap('Replace Playground')])
+      await expect(page.getByLabel('Daily copies')).toHaveValue('14')
+      await expect(page.getByText(/1 open · 1 in Trash/)).toBeVisible()
+      assert.equal((await connect(port)).opening.text, '-- second')
+      await tap('Playground')
+      await tap('History')
+      await expect(page.getByText(/Earlier copies will appear/)).toBeVisible()
+      await tap('Close history')
+      await tap('Trash')
+      await page.getByRole('button', { name: /Worksheet 1.*Expires/ }).tap()
+      await selected(page, 'Worksheet 1')
+      await expect(page.locator('#code .view-lines')).toContainText('portable')
     },
   )
 })

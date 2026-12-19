@@ -55,6 +55,9 @@ services:
       - "127.0.0.1:${LEANDESK_PORT:-8765}:${LEANDESK_PORT:-8765}"
     volumes:
       - mathlib:/mathlib
+      - type: bind
+        source: ${LEANDESK_BACKUP_ROOT:-../LeanDesk-data/backups}
+        target: /backups
       - dbkey:/run/desk-key:ro
     read_only: true
     tmpfs:

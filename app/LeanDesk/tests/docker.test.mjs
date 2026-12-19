@@ -1,5 +1,8 @@
 // Exercise the production image through its published port. Never point the
 // write tests at a user-supplied URL or at the everyday Compose project.
+import { mkdtempSync, rmSync, readdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
@@ -15,8 +18,11 @@ test('Docker production image', async (t) => {
   assert.equal(os, 'linux', 'Switch Docker Desktop to Linux containers.')
   const port = await freePort()
   const project = 'leandesk-test-' + randomUUID()
+  const root = mkdtempSync(join(tmpdir(), 'LeanDesk backups '))
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }))
   const env = {
     ...process.env,
+    LEANDESK_BACKUP_ROOT: root,
     LEANDESK_PORT: String(port),
     LEANDESK_DOCKER_USER:
       process.platform === 'linux' && process.getuid()
@@ -59,6 +65,10 @@ test('Docker production image', async (t) => {
       await compose('exec', '-T', 'leandesk', 'lean', '--version')
     })
     assert.ok(started)
+    const copies = readdirSync(root, { recursive: true })
+    assert.ok(
+      copies.some((n) => n.includes('before-restore-') && n.endsWith('.zip')),
+    )
   } catch (error) {
     if (started) {
       try {

@@ -29,7 +29,10 @@ export function Confirm({
       className="confirm"
       aria-labelledby="confirm-title"
       aria-describedby="confirm-body"
-      onCancel={cancel}
+      onCancel={(event) => {
+        event.preventDefault()
+        cancel()
+      }}
     >
       <h2 id="confirm-title">{title}</h2>
       <p id="confirm-body">{children}</p>

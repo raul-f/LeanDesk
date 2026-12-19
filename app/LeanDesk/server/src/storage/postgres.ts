@@ -2,12 +2,19 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Pool, type PoolClient } from 'pg'
 import { expirePriorLease, playground } from './playground'
+import { backups } from './backups'
+import { release } from './archive'
 import { app } from '../paths'
 import { sha } from '../digest'
 import { problem } from '../problem'
 import type { WorksheetStore } from './store'
 
-export type Database = { host: string; port: number; password: string }
+export type Database = {
+  host: string
+  port: number
+  password: string
+  backupRoot?: string
+}
 
 export function connectDatabase({ host, port, password }: Database) {
   if (
@@ -37,7 +44,7 @@ export function connectDatabase({ host, port, password }: Database) {
 }
 
 const migrations = ['001_playground.sql', '002_writer.sql']
-async function initialize(client: PoolClient) {
+async function initialize(client: PoolClient, root: string) {
   // Serialize competing first launches. Never seed a second document on reopen.
   await client.query('SELECT pg_advisory_xact_lock(173108, 7)')
   await client.query(`CREATE TABLE IF NOT EXISTS leandesk.schema_version (
@@ -48,6 +55,18 @@ async function initialize(client: PoolClient) {
   )
   if (rows.length > migrations.length)
     throw Error('Unsupported LeanDesk database version.')
+  // Verify all already-applied checksums before opening an older schema.
+  let protectedUpgrade = false
+  async function protectUpgrade() {
+    const {
+      rows: [state],
+    } = await client.query(
+      'SELECT workspace_id FROM playground_state FOR UPDATE',
+    )
+    if (!state) throw Error('Missing Playground during upgrade.')
+    await backups(root, state.workspace_id).protect(client, 'before-upgrade')
+    protectedUpgrade = true
+  }
   for (const [index, name] of migrations.entries()) {
     const sql = readFileSync(
       join(app, 'server', 'migrations', name),
@@ -61,6 +80,7 @@ async function initialize(client: PoolClient) {
         )
       continue
     }
+    if (rows.length && !protectedUpgrade) await protectUpgrade()
     await client.query(sql)
     await client.query(
       'INSERT INTO leandesk.schema_version(version,checksum) VALUES($1,$2)',
@@ -73,10 +93,25 @@ async function initialize(client: PoolClient) {
     JOIN workspaces w ON w.id=s.workspace_id WHERE w.kind='playground'`)
   if (active.rows.length !== 1)
     throw Error('No unique active worksheet. Check the LeanDesk database.')
+  const {
+    rows: [previous],
+  } = await client.query(
+    "SELECT settings FROM preferences WHERE category='release'",
+  )
+  if (previous?.settings.version !== release) {
+    if (rows.length && !protectedUpgrade) await protectUpgrade()
+    await client.query(
+      "INSERT INTO preferences(category,settings) VALUES('release',$1) ON CONFLICT(category) DO UPDATE SET settings=excluded.settings,version=preferences.version+1",
+      [{ version: release }],
+    )
+  }
   return active.rows[0]
 }
 
-export async function openPostgres(pool: Pool): Promise<WorksheetStore> {
+export async function openPostgres(
+  pool: Pool,
+  root: string,
+): Promise<WorksheetStore> {
   const client = await pool.connect()
   let broken = false
   const disconnected = () => {
@@ -86,7 +121,7 @@ export async function openPostgres(pool: Pool): Promise<WorksheetStore> {
   let active
   try {
     await client.query('BEGIN')
-    active = await initialize(client)
+    active = await initialize(client, root)
     await expirePriorLease(client, active.workspace)
     await client.query('COMMIT')
   } catch (error) {
@@ -97,7 +132,11 @@ export async function openPostgres(pool: Pool): Promise<WorksheetStore> {
     client.release(broken)
   }
 
-  const desk = playground(pool, active.workspace)
+  const desk = playground(
+    pool,
+    active.workspace,
+    backups(root, active.workspace),
+  )
   return {
     id: 'pg.' + active.workspace,
     storage: 'postgres',

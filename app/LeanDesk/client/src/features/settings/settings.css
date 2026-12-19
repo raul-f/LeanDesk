@@ -426,3 +426,23 @@ button.ui.switch:hover:not(:disabled) {
     inset: -10px 0;
   }
 }
+
+.archiveTools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0 6px;
+}
+.archiveTools .prefNote {
+  flex: 1 1 200px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.archiveTools button.archiveButton {
+  border: 1px solid var(--rule);
+  color: var(--accent);
+}
+.archivePath {
+  overflow-wrap: anywhere;
+}

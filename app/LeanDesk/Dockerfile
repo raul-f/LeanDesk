@@ -46,6 +46,7 @@ ENV PATH="/opt/lean/bin:${PATH}" NODE_ENV=production HOME=/tmp \
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git tar gzip \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir /mathlib && chown node:node /mathlib
+COPY scripts/node-failures.mjs ./scripts/
 COPY scripts/environment.mjs scripts/mathlib.mjs scripts/mathlib-lock.json ./scripts/
 COPY tests/mathlib.test.mjs ./tests/
 COPY tests/checking-benchmark.mjs ./tests/

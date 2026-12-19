@@ -19,6 +19,10 @@ export async function freePort() {
 }
 
 export async function cluster(t) {
+  const backupRoot = mkdtempSync(join(tmpdir(), 'LeanDesk backups '))
+  t.after(() =>
+    rmSync(backupRoot, { recursive: true, force: true, maxRetries: 5 }),
+  )
   const port = await freePort()
   const host = '127.0.0.1'
   if (process.env.LEANDESK_TEST_PG_BIN === '1') {
@@ -93,7 +97,7 @@ export async function cluster(t) {
         .replace('`cat /run/desk-key/password`', password)
         .replace('/run/desk-key/initialized', join(dir, 'initialized')),
     )
-    return { config: { port, host, password }, stop, start }
+    return { config: { port, host, password, backupRoot }, stop, start }
   }
   const project = 'leandesk-db-test-' + randomUUID()
   const compose = (...args) =>
@@ -126,5 +130,5 @@ export async function cluster(t) {
     'cat',
     '/run/desk-key/password',
   ).trim()
-  return { config: { port, host, password }, stop, start }
+  return { config: { port, host, password, backupRoot }, stop, start }
 }

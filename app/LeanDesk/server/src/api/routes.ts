@@ -108,6 +108,24 @@ export function routes(store: WorksheetStore, lean: Lean, trace: Trace) {
       reconcile(result)
       return result
     },
+    async archive(input) {
+      const reply = await managed().archive(input)
+      if (
+        input.mode === 'replace' &&
+        generation === BigInt(input.auth.generation)
+      ) {
+        checks.abort()
+        checks = new AbortController()
+        owner = undefined
+        allowed.clear()
+        lean.reconcile(allowed, 0)
+        lean.deactivate()
+        revision = -1n
+        sequence = -1
+        generation++
+      }
+      return reply
+    },
     preferences: (input) => managed().preferences(input),
     read: ({ id }) => managed().read(id),
     async change(input) {

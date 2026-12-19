@@ -7,6 +7,8 @@ import {
   schemes,
   defaults,
   retentionDays,
+  dailyChoices,
+  weeklyChoices,
   maxPreamble,
   startingText,
   starters,
@@ -16,6 +18,7 @@ import {
 import type { useWorksheet } from '../playground/useWorksheet'
 import { Confirm } from '../../components/Confirm'
 import type { useAppearance } from './useAppearance'
+import { Archives } from './Archives'
 import './settings.css'
 
 type Options = SettingsData['editor']
@@ -588,6 +591,33 @@ function Storage({ worksheet: { v, session } }: { worksheet: Worksheet }) {
       </p>
     )
   const days = v.settings.storage.days
+  function retention(
+    key: 'daily' | 'weekly',
+    name: string,
+    options: readonly number[],
+  ) {
+    return (
+      <Field name={name}>
+        <select
+          disabled={!board?.writer}
+          aria-label={name}
+          value={v.settings.storage[key]}
+          onChange={(e) =>
+            session.current?.configure({
+              ...v.settings,
+              storage: { ...v.settings.storage, [key]: Number(e.target.value) },
+            })
+          }
+        >
+          {options.map((n) => (
+            <option key={n} value={n}>
+              {n || 'None'}
+            </option>
+          ))}
+        </select>
+      </Field>
+    )
+  }
   return (
     <>
       <div className="prefDatabase">
@@ -612,7 +642,10 @@ function Storage({ worksheet: { v, session } }: { worksheet: Worksheet }) {
           onChange={(ev) =>
             session.current?.configure({
               ...v.settings,
-              storage: { days: retentionDays[ev.target.selectedIndex] },
+              storage: {
+                ...v.settings.storage,
+                days: retentionDays[ev.target.selectedIndex],
+              },
             })
           }
         >
@@ -631,6 +664,14 @@ function Storage({ worksheet: { v, session } }: { worksheet: Worksheet }) {
         Use Trash in the header to restore a worksheet. Session history stays in
         this browser tab.
       </p>
+      <h3>Local backups</h3>
+      <p className="prefNote">
+        Once per day of use when data changes. Older weeks keep one copy each.
+        Manual and recovery copies stay until you remove them.
+      </p>
+      {retention('daily', 'Daily copies', dailyChoices)}
+      {retention('weekly', 'Weekly copies', weeklyChoices)}
+      <Archives session={session.current!} view={v} />
     </>
   )
 }

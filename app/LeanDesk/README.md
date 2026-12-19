@@ -1,4 +1,4 @@
-# Learning Lean · LeanDesk 0.7.0-alpha.6
+# Learning Lean · LeanDesk 0.7.0-alpha.7
 
 One private Playground with PostgreSQL persistence, Folio, Goal, Trace and optional Mathlib. Open multiple worksheets in one editing window. Other local windows can read saved copies or take over. Only open Lean code you trust.
 
@@ -6,7 +6,7 @@ One private Playground with PostgreSQL persistence, Folio, Goal, Trace and optio
 
 ## Start on Windows
 
-Run Start.cmd from this folder. It starts Docker Desktop if needed, provisions PostgreSQL automatically and opens LeanDesk. Wait for Saved before closing. Use Stop.cmd to stop the containers and retain the volumes. The first start opens a fresh blank worksheet. This build does not migrate existing work.
+Run Start.cmd from this folder. It starts Docker Desktop if needed, provisions PostgreSQL automatically and opens LeanDesk. Wait for Saved before closing. Use Stop.cmd to stop the containers and retain the volumes. The first start opens a fresh blank worksheet. The old 0.6.1 files remain separate.
 
 For terminal startup, native development, isolated projects and recovery see [Docker and Windows setup](DOCKER.md). Full Docker needs no PostgreSQL installation on Windows. Native Node and Lean use the same Compose database by default. Stop the full stack before using native mode.
 
@@ -57,13 +57,13 @@ If installation fails, review the first error and retry after correcting it. Run
 
 ## Settings
 
-Open Alpha 6 first in the browser profile whose appearance and proof preferences you want to keep. Its first editing session initializes the PostgreSQL settings. Future sessions sharing that Playground read the saved choices. A read-only window can preview changes locally. Refresh it or take over to load the latest shared settings. Focus mode, split width, navigation, scroll, cursor and expansion stay local. Device access remains limited to the existing local server.
+The first editing browser initializes the PostgreSQL appearance and proof settings. Future sessions sharing that Playground read the saved choices. A read-only window can preview changes locally. Refresh it or take over to load the latest shared settings. Focus mode, split width, navigation, scroll, cursor and expansion stay local. Device access remains limited to the existing local server.
 
 - **Appearance** includes Goal or Trace and formatted or plain proof display. The controls in the Infoview update the same preferences.
 - **Editor → Worksheets** chooses Empty, Mathlib or Custom for new worksheets, including the automatic replacement for the final tab. Empty is the default. Mathlib adds `import Mathlib` and needs a prepared installation. Custom preserves up to 16,384 UTF-16 code units of Lean source. Use only trusted text. Existing worksheets, duplicates and restored copies keep their own source. Choose 2 or 4 spaces for indentation and Compact, Regular or Relaxed line spacing.
 - **Editor → Display** controls line numbers, wrapping, current-line highlighting, indentation guides, whitespace and the minimap.
 - **Editor → Typing** controls bracket pairing, matching brackets, Unicode abbreviations, hover information and font ligatures. The selected font determines which ligatures are available.
-- **Storage & recovery** sets retention for future closures. The header opens Trash. Archive and backup features are planned for Alpha 7.
+- **Storage & recovery** sets retention for future closures. The header opens Trash. Use this section for backups, ZIP export and replacement.
 
 Changes apply immediately. Wait for **Saved to Playground** before closing the browser. If a settings write fails, keep the tab open and select **Retry settings** after reconnecting. Copy unsaved preamble text before reloading. Reset affects the current category and asks before removing a custom preamble. Temporary and file sessions keep their display and typing choices in the browser.
 
@@ -80,7 +80,7 @@ Use **+** for a new worksheet, **•••** for worksheet actions and **×** to
 
 Alt+R also reopens a worksheet when the browser receives the shortcut. Use Alt+U if a desktop overlay captures Alt+R. You can press either shortcut immediately after Close. If that close is still pending, LeanDesk will reopen only the worksheet being closed, provided it goes to Trash.
 
-Edited worksheets stay in **Trash** even if you erased all the text. Choose 1, 3, 7, 14, 30, 60 or 90 days, with seven days as the default. Changing this setting keeps existing expiry dates. Untouched worksheets are discarded, including unmodified preambles. Restore from Trash to resume the same worksheet. Browser drafts for closed or missing worksheets can be downloaded separately from Trash on the original device.
+Edited worksheets stay in **Trash** even if you erased all the text. Choose 1, 3, 7, 14, 30, 60 or 90 days, with seven days as the default. Changing this setting keeps existing expiry dates. Untouched worksheets are discarded, including unmodified preambles. Select a title in Trash to reopen the worksheet. The bin icon beside each title lets you permanently delete just that worksheet. Confirm the title before deleting. Trash stays open so you can review the remaining worksheets. **Empty Trash…** below the list asks you to confirm the total number to delete. Neither action can be undone in the Playground. Open worksheets, browser drafts and existing ZIP copies remain intact. Browser drafts for closed or missing worksheets can be downloaded separately from Trash on the original device.
 
 A second browser tab opens read-only while an editor is active. It can inspect saved worksheets and download them. Refresh to see changes. **Take over** transfers editing and live Lean checking to that tab. Save first when possible. The previous editor becomes read-only when it detects the transfer. Its pending writes are rejected and unacknowledged drafts stay in that browser profile. Check History on the original device before discarding any drafts. A normal stop expires the editing lease immediately. If an old tab stays open, it can reconnect first and remain the editor. If PostgreSQL stops first, the next LeanDesk startup expires leases left over from before the database restart. If only the app crashes, the lease expires after 30 seconds without renewal. Refresh after that interval or explicitly take over.
 
@@ -100,7 +100,18 @@ After a native build, run `node tests/checking-benchmark.mjs` for a ten-workshee
 - History in the managed Playground keeps previous versions in this tab. Automatic copies are sampled at ten-second intervals. Explicit saves and restores keep changed versions. History is bounded to 30 copies and 1.5 million UTF-16 units, subject to browser limits. It survives normal refresh. Browser session restoration can retain it after closing. Choose All saves to see retained copies individually.
 - Unacknowledged drafts remain in this browser profile at the same address and port. Review the recovery dialog after a failure. Private browsing, clearing site data and limited storage may prevent recovery. Drafts contain plain text.
 - During an outage keep the tab open. Saves retry when the connection returns. In a revision conflict saving pauses. Download your text before reloading the saved copy. A new session in temporary mode has its own recovery identity and never writes to PostgreSQL.
-- Automated backups and portable archives arrive later. Keep an independent .lean download of work you value.
+- Closing a worksheet keeps its history while it remains in Trash in this browser tab. Deleting a worksheet, emptying Trash or reaching the expiry date removes the corresponding session history. Restoring an archive starts a new session history.
+
+## Backups and archives
+
+Use **Settings → Storage & recovery** in the editing window. Wait for all worksheets and settings to finish saving.
+
+- **Back up now** saves a verified ZIP in the displayed folder. The default is `app/LeanDesk-data/backups/<workspace UUID>/` relative to the repository root. Manual copies and safety copies before upgrades and replacements stay there until you remove them.
+- LeanDesk takes at most one automatic copy per UTC day of use, on the first changed snapshot. The first save can trigger it. Later edits that day appear in the next changed day's copy. Defaults keep seven daily snapshots and one per older week for four weeks. Choose the two counts separately. Automatic rotation acts only on daily files for this Playground. Reducing retention can remove older automatic copies immediately.
+- **Export ZIP** downloads the saved Playground, including worksheets, Trash, order, selection, pins, checking options and shared settings. Browser drafts, session history, interface state and Mathlib stay outside the archive. Each numbered UTF-8 Lean file maps to its original title in `manifest.json`. ZIPs contain plain text. Copy important backups to a separate disk.
+- **Restore from ZIP…** accepts an original, unmodified LeanDesk export or local backup. Check the release, date, worksheet counts and expired entries. Cancel leaves the Playground unchanged. **Replace Playground** saves and verifies a recovery ZIP, replaces the entire Playground in one database transaction and reloads the page. There is no merge. Trash retains its original expiry dates and expired entries are skipped. To reverse the replacement, restore the relevant `before-restore-…zip` from the same folder.
+- Restore only trusted archives. Checksums detect damage but cannot establish who created the source. Lean can execute code during checking. Format 1 supports up to 4,096 worksheets including Trash, 32 MiB of expanded data including metadata and 36 MiB of ZIP input. Keep the original ZIP intact, even if you extract individual files for review.
+- A failed automatic backup shows a warning. Save an independent download while you check permissions and space. A failed safety copy blocks replacement or upgrade. If a restore request loses its reply, reload and check the active Playground before trying again.
 
 ## Try the example
 
@@ -141,8 +152,9 @@ Run commands from the root directory containing package-lock.json and the three 
 | `npm run check` | Check the strict TypeScript client, server, protocol, and TypeScript tests |
 | `npm run build` | Build client and server and regenerate THIRD-PARTY.txt |
 | `npm start` | Serve the production build |
+| `npm --silent run test:all` | Install locked dependencies, check types, build, set up Chromium and run every automated suite including Docker and Mathlib. See [requirements](DOCKER.md#all-automated-tests). |
 | `npm test` | Run Vitest unit tests and the Node suites against Lean and temporary worksheets |
-| `node --test tests/reconnect.test.mjs` | Exercise network retry behavior without Docker |
+| `npm run test:reconnect` | Exercise network retry behavior without Docker |
 | `npm run test:examples` | Exercise all 20 worksheets against a temporary native server |
 | `npm run mathlib` | Prepare the optional native Mathlib environment |
 | `npm run test:mathlib` | Check the optional native installation against the production build |

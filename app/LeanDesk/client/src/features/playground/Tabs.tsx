@@ -4,6 +4,7 @@ import { automaticLimit, maxLimit, type Action } from '@leandesk/shared'
 import { Confirm } from '../../components/Confirm'
 import { I } from '../../components/art'
 import type { useWorksheet } from './useWorksheet'
+import { TrashList } from './TrashList'
 import styles from './Tabs.module.css'
 
 export function Tabs({
@@ -187,7 +188,11 @@ export function Tabs({
           <dialog
             ref={modal}
             className={styles.modal}
-            onCancel={() => set(undefined)}
+            data-panel={panel}
+            onCancel={(event) => {
+              // React also propagates cancellation from the nested confirmation.
+              if (event.target === event.currentTarget) set(undefined)
+            }}
           >
             <div className="row spread">
               <h2>
@@ -318,24 +323,7 @@ export function Tabs({
               </form>
             ) : (
               <div className={styles.actions}>
-                <p>
-                  New closures stay here for {v.settings.storage.days}{' '}
-                  {v.settings.storage.days === 1 ? 'day' : 'days'}. Earlier
-                  expiry dates stay unchanged. Select a worksheet to reopen it.
-                </p>
-                {!trash.length && <p>Trash is empty.</p>}
-                {trash.map((t) => (
-                  <button
-                    className="ui tool"
-                    key={t.id}
-                    onClick={() => send({ type: 'restore', id: t.id })}
-                  >
-                    <span>{t.title}</span>
-                    <small>
-                      Expires {new Date(t.expires).toLocaleDateString()}
-                    </small>
-                  </button>
-                ))}
+                <TrashList worksheet={worksheet} send={send} />
                 {!!drafts.length && (
                   <>
                     <p>

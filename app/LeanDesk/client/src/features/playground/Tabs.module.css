@@ -205,3 +205,94 @@ dialog.modal {
   margin-bottom: 0;
   font-size: 0.84rem;
 }
+.actions button span {
+  overflow-wrap: anywhere;
+}
+.actions button small {
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+dialog.modal[data-panel='trash'] {
+  width: min(92vw, 460px);
+}
+.hint {
+  margin: 0 0 16px;
+  font-size: 0.89rem;
+}
+.trashList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 45dvh;
+  overflow: auto;
+  border-block: 1px solid var(--rule);
+}
+.trashList li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+}
+.trashList li + li {
+  border-top: 1px solid var(--rule);
+}
+.trashList button:global(.ui):focus-visible {
+  outline-offset: -2px;
+}
+.trashList button:global(.ui).reopen {
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 7px 10px;
+}
+.actions .reopen span {
+  white-space: normal;
+}
+.reopen svg {
+  flex: none;
+  color: var(--accent);
+}
+.reopen small {
+  display: block;
+  color: var(--soft);
+  font-size: 0.81rem;
+}
+.actions .reopen small {
+  margin: 1px 0 0;
+}
+.trashFooter {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+  color: var(--soft);
+  font-size: 0.86rem;
+}
+.trashList button:global(.ui).remove,
+.trashFooter button:global(.ui).emptyTrash {
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px;
+  color: var(--rust);
+}
+.trashFooter button:global(.ui).emptyTrash {
+  font-size: 0.89rem;
+  border: 1px solid color-mix(in srgb, var(--rust) 45%, transparent);
+  padding-inline: 14px;
+}
+.trashList button.remove:hover:not(:disabled),
+.trashFooter button.emptyTrash:hover:not(:disabled) {
+  color: var(--rust);
+  background: color-mix(in srgb, var(--rust) 10%, transparent);
+}
+.modal :global(.confirm) strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: inherit;
+}
+.modal :global(.confirm) :global(.row) {
+  flex-wrap: wrap;
+}

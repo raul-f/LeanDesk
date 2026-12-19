@@ -21,13 +21,15 @@ export async function api<K extends Route>(
 ): Promise<Output<K>> {
   const [body, signal] = args
   const timeout = AbortSignal.timeout(
-    name === 'diagnostics'
-      ? 310000
-      : name === 'trace' || name === 'goal'
-        ? 165000
-        : name === 'sync'
-          ? 65000
-          : 6500,
+    name === 'archive'
+      ? 90000
+      : name === 'diagnostics'
+        ? 310000
+        : name === 'trace' || name === 'goal'
+          ? 165000
+          : name === 'sync'
+            ? 65000
+            : 6500,
   )
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   let r: Response, v

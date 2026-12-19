@@ -40,6 +40,9 @@ try {
     Wait-LeanDeskEngine
     switch ($Action) {
         'Start' {
+            if (-not $env:LEANDESK_BACKUP_ROOT) {
+                [void][System.IO.Directory]::CreateDirectory((Join-Path (Get-Location) '..\LeanDesk-data\backups'))
+            }
             & docker compose up -d --build --wait --wait-timeout 180
             if ($LASTEXITCODE) { throw 'Startup failed. Check docker compose ps and docker compose logs --tail 60. Stop a running native session first.' }
             $config = & docker compose config --format json | ConvertFrom-Json

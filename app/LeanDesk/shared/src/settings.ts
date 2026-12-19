@@ -7,6 +7,8 @@ export const monos = ['DM Mono', 'Consolas', 'System mono'] as const
 export const spacing = ['Compact', 'Regular', 'Relaxed'] as const
 export const starters = ['Empty', 'Mathlib', 'Custom'] as const
 export const retentionDays = [1, 3, 7, 14, 30, 60, 90] as const
+export const dailyChoices = [1, 3, 7, 14, 30] as const
+export const weeklyChoices = [0, 2, 4, 8, 12] as const
 export const maxPreamble = 16384
 
 const size = z.int().min(12).max(28)
@@ -43,7 +45,11 @@ export const settingsSchema = z.strictObject({
     hover: z.boolean(),
     ligatures: z.boolean(),
   }),
-  storage: z.strictObject({ days: z.literal(retentionDays) }),
+  storage: z.strictObject({
+    days: z.literal(retentionDays),
+    daily: z.literal(dailyChoices).default(7),
+    weekly: z.literal(weeklyChoices).default(4),
+  }),
 })
 export type SettingsData = z.infer<typeof settingsSchema>
 export const savedSettings = z.strictObject({
@@ -80,7 +86,7 @@ export const defaults: SettingsData = {
     hover: true,
     ligatures: false,
   },
-  storage: { days: 7 },
+  storage: { days: 7, daily: 7, weekly: 4 },
 }
 export function startingText({ starter, custom }: SettingsData['editor']) {
   return starter === 'Mathlib'

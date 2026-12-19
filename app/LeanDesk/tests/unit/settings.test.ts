@@ -86,8 +86,8 @@ it('coalesces rapid edits and retries the identical unknown outcome before a new
     .mockReturnValueOnce(held.promise)
   const emit = vi.fn()
   const q = preferenceQueue(initial, write, emit)
-  const a = { ...defaults, storage: { days: 14 as const } }
-  const b = { ...defaults, storage: { days: 30 as const } }
+  const a = { ...defaults, storage: { ...defaults.storage, days: 14 as const } }
+  const b = { ...defaults, storage: { ...defaults.storage, days: 30 as const } }
   q.update(a)
   q.update(defaults)
   q.update(b)

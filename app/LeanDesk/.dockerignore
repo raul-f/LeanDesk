@@ -8,6 +8,7 @@
 !lakefile.toml
 !lean/TraceIndex.lean
 !scripts/notices.mjs
+!scripts/node-failures.mjs
 !client/package.json
 !client/tsconfig.json
 !client/vite.config.ts

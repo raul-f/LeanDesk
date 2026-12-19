@@ -53,7 +53,7 @@ export const hoverInfo = z
   })
   .nullable()
 const counter = z.string().regex(/^(0|[1-9]\d{0,18})$/)
-const title = z
+export const title = z
   .string()
   .trim()
   .min(1)
@@ -71,8 +71,21 @@ const tab = z.object({
   suspended: z.boolean(),
   digest: counter,
 })
+export const maxArchive = 36 * 1024 * 1024
+const content = z
+  .string()
+  .min(1)
+  .max(Math.ceil(maxArchive / 3) * 4)
+const fingerprint = z.string().regex(/^[0-9a-f]{64}$/)
+const backupInfo = z.object({
+  warning: z.string(),
+  latest: z.string().optional(),
+  folder: z.string(),
+})
 const board = z.object({
   preferences: savedSettings.optional(),
+  backups: backupInfo.optional(),
+  historyKey: z.uuid().optional(),
   limit,
   active: z.uuid(),
   revision: counter,
@@ -84,6 +97,7 @@ const board = z.object({
 export type Board = z.infer<typeof board>
 const target = z.object({ id: z.uuid() })
 const action = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('emptyTrash') }),
   z.strictObject({ type: z.literal('new') }),
   z.strictObject({ type: z.literal('limit'), limit }),
   target
@@ -96,9 +110,22 @@ const action = z.discriminatedUnion('type', [
   target.extend({ type: z.literal('move'), position: index }).strict(),
   target.extend({ type: z.literal('close'), digest: counter }).strict(),
   target.extend({ type: z.literal('restore') }).strict(),
+  target.extend({ type: z.literal('deleteTrashed') }).strict(),
 ])
 export type Action = z.infer<typeof action>
 export const requests = {
+  archive: z.discriminatedUnion('mode', [
+    z.strictObject({ mode: z.literal('export'), auth: credentials }),
+    z.strictObject({ mode: z.literal('backup'), auth: credentials }),
+    z.strictObject({ mode: z.literal('preview'), auth: credentials, content }),
+    z.strictObject({
+      mode: z.literal('replace'),
+      auth: credentials,
+      content,
+      fingerprint,
+      revision: counter,
+    }),
+  ]),
   access: z.discriminatedUnion('mode', [
     z.strictObject({
       mode: z.literal('open'),
@@ -150,6 +177,20 @@ export const requests = {
 }
 export type Route = keyof typeof requests
 export const responses = {
+  archive: z.object({
+    content: content.optional(),
+    filename: z.string().optional(),
+    summary: z
+      .object({
+        release: z.string(),
+        created: z.string(),
+        open: index,
+        trash: index,
+        expired: index,
+        fingerprint,
+      })
+      .optional(),
+  }),
   access: board,
   preferences: savedSettings,
   change: board,

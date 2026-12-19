@@ -1,5 +1,6 @@
 import type {
   Revision,
+  Output,
   SaveKind,
   Input,
   Credentials,
@@ -12,6 +13,7 @@ type Read<T> = T | Promise<T>
 // The HTTP layer uses only document operations. Paths and the Lean project
 // are resolved by the server at startup, outside the storage contract.
 export interface PlaygroundStore {
+  archive(input: Input<'archive'>): Promise<Output<'archive'>>
   access(input: Input<'access'>): Promise<Board>
   preferences(input: Input<'preferences'>): Promise<SavedSettings>
   change(input: Input<'change'>): Promise<Board>

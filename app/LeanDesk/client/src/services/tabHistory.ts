@@ -1,4 +1,22 @@
-import type { Revision, SaveKind } from '@leandesk/shared'
+import type { Board, Revision, SaveKind } from '@leandesk/shared'
+
+// Only session snapshots for this Playground are disposable. In particular
+// never remove a localStorage emergency draft belonging to an older writer.
+export function pruneHistory(workspace: string, board: Board) {
+  const prefix = 'desk.history.' + workspace + '.'
+  const live = new Set(
+    [...board.tabs, ...board.trash].map(
+      (t) => prefix + t.id + (board.historyKey ? '.' + board.historyKey : ''),
+    ),
+  )
+  try {
+    for (const key of Object.keys(sessionStorage))
+      if (key.startsWith(prefix) && !live.has(key))
+        sessionStorage.removeItem(key)
+  } catch {
+    /* The per-document service reports storage problems. */
+  }
+}
 
 type Snapshot = Revision & { text: string }
 
