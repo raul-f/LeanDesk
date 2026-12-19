@@ -13,6 +13,7 @@
 !client/tsconfig.json
 !client/vite.config.ts
 !client/index.html
+!client/public/appearance.js
 !client/src/**
 !server/package.json
 !server/tsconfig.json

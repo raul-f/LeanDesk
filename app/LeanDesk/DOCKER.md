@@ -1,8 +1,8 @@
-# LeanDesk 0.7.0-alpha.7 · Windows and Docker
+# LeanDesk 0.7.0-beta.1 · Windows and Docker
 
-## Updating from Alpha 6
+## Updating to Beta 1
 
-Wait for Saved, close the browser tabs and run Stop.cmd. Keep the same Compose project, pgdata and dbkey. Apply the patch from the Learning Lean repository root. Run tests from app/LeanDesk, then run Start.cmd. On an existing Alpha 6 database startup requires a verified recovery copy. If startup fails, inspect `docker compose logs --tail 60 leandesk` and check the host backup directory and available disk space.
+Wait for Saved, close the browser tabs and run Stop.cmd. Keep the same Compose project, pgdata and dbkey. Apply the patch from the Learning Lean repository root. Run tests from app/LeanDesk, then run Start.cmd. Beta 1 keeps the Alpha 7 database schema. When starting from an older Alpha 6 database, startup requires a verified recovery copy. If startup fails, inspect `docker compose logs --tail 60 leandesk` and check the host backup directory and available disk space.
 
 The default writable host bind is `app/LeanDesk-data/backups` under the repository root, outside the PostgreSQL volume and ignored by Git. Start.cmd creates the folder. When launching Compose directly, create the folder first and ensure the container user can write there. To use a different drive, set LEANDESK_BACKUP_ROOT to an absolute path in both launch environments. The container sees /backups. Its Settings hint shows the default host path. Use your override when set.
 
@@ -16,12 +16,16 @@ npm.cmd --silent run test:all
 
 Use Node 22.12+ in the supported range, native Lean 4.37.0 via Elan, Docker Desktop with Linux containers and a prepared Docker Mathlib installation. Windows tries to start Docker Desktop. The command refreshes node_modules from the lockfile, checks types, builds the app, prepares Playwright Chromium and runs the unit, Lean, reconnect, examples, browser, database, managed browser, Docker production and Mathlib suites. A failed install, type check or build stops the run. The remaining suites continue after individual test failures. Any failure produces a nonzero exit code.
 
-Open `test-results/.last-run.json` for the most recent full run. It starts fresh and updates after each step. A status of `running` identifies a run still in progress or interrupted at `currentStep`. A completed run reports `passed` or `failed`.
+Open `test-results/.last-run.json` for the most recent full run. It starts fresh, records failures as they arrive and updates after each step. A status of `running` identifies a run still in progress or interrupted at `currentStep`. A completed run reports `passed` or `failed`.
 
 - `failedTests` contains the suite, individual test name, source location where available, error and stack. Nested failures include their parent names. Browser entries link to local artifacts when available.
 - `failedSteps` covers setup problems, missing reports and failures before individual tests could run. Check this list even if no test names appear.
 
-Only failures and run status are written to the final JSON. A clean run replaces previous errors with empty lists. The terminal shows results as each suite finishes. Each line includes a green PASS or red FAIL, the group and the test name. Failed tests and setup errors include a short message. Skipped tests are omitted. Redirected output and terminals with NO_COLOR use plain text. The --silent option hides npm’s own banner. Run a suite individually for its original verbose output.
+Only failures and run status are written to the final JSON. A clean run replaces previous errors with empty lists. Each test group starts with its name. Results appear as the runner reports them. A green ✓ or red ✗ precedes the colored test name and elapsed time. A failure includes the error below it. Setup runs quietly unless it fails.
+
+The final table shows each group, PASS or FAIL, total tests and failed tests. Counts exclude skipped cases and parent groups that only summarize their children. A failed setup or interrupted group can show FAIL with zero failed tests. Check `failedSteps` in that case.
+
+Redirected output and terminals with NO_COLOR use plain text. The --silent option hides npm’s own banner. Run a suite individually for its original verbose output.
 
 ~~~powershell
 $report = Get-Content -LiteralPath .\test-results\.last-run.json -Raw -Encoding UTF8 | ConvertFrom-Json

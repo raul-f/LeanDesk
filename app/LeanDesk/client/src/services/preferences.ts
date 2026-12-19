@@ -51,6 +51,19 @@ export function localSettings(): SettingsData {
   return { ...defaults, appearance, editor }
 }
 
+// Use the last displayed colors only until the saved settings arrive.
+export function openingSettings(): SettingsData {
+  const settings = localSettings()
+  try {
+    const hint = JSON.parse(preference('preview', 'null'))
+    const palette = appearanceSchema.shape.palette.safeParse(hint?.palette)
+    const mode = appearanceSchema.shape.mode.safeParse(hint?.mode)
+    if (palette.success) settings.appearance.palette = palette.data
+    if (mode.success) settings.appearance.mode = mode.data
+  } catch {}
+  return settings
+}
+
 export function saveLocal(value: SettingsData) {
   for (const [key, v] of Object.entries(value.appearance))
     setPreference(key, typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v))

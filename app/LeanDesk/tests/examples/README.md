@@ -1,6 +1,6 @@
 # LeanDesk · 20 test worksheets
 
-For LeanDesk 0.7.0-alpha.7 and Lean 4.37.0. The examples use built-in Lean features. No Mathlib or database is needed. Each file opens with a short manual check. These worksheets are test data, separate from the lesson sequence.
+For LeanDesk 0.7.0-beta.1 and Lean 4.37.0. The examples use built-in Lean features. No Mathlib or database is needed. Each file opens with a short manual check. These worksheets are test data, separate from the lesson sequence.
 
 ## Open a disposable copy
 

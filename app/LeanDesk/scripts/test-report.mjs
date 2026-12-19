@@ -1,112 +1,57 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { relative, resolve } from 'node:path'
+import { renameSync, writeFileSync } from 'node:fs'
 import { stripVTControlCharacters } from 'node:util'
+import { prefix } from './node-failures.mjs'
 
 export const reportPath = 'test-results/.last-run.json'
 const clean = (value) => stripVTControlCharacters(String(value)).trim()
+const colors = !!process.stdout.isTTY && !process.env.NO_COLOR
+const paint = (text, code, color) =>
+  color ? '\x1b[' + code + 'm' + text + '\x1b[0m' : text
+const group = (name) => name.replace(/^test:/, '')
+export const heading = (name, color = colors) =>
+  '\n' + paint(group(name), 1, color)
 
-function vitest(report, add) {
-  for (const group of report.testResults) {
-    const file = relative(process.cwd(), group.name)
-    const failures = group.assertionResults.filter((t) => t.status === 'failed')
-    if (!failures.length && group.status === 'failed')
-      add({
-        file,
-        name: 'Test file',
-        message: group.message || 'File failed to load',
-      })
-    for (const test of group.assertionResults) {
-      const name = test.fullName || test.title
-      if (test.status === 'passed') add({ name, passed: true })
-      if (test.status !== 'failed') continue
-      const stack = test.failureMessages.join('\n')
-      add({
-        file,
-        name,
-        ...test.location,
-        message: stack.split(/\n\s+at /)[0] || 'Assertion failed',
-        stack,
-      })
-    }
-  }
+function duration(ms) {
+  if (!Number.isFinite(ms)) return ''
+  if (ms < 1) return '<1 ms'
+  return ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(2) + ' s'
 }
 
-function playwright(report, add) {
-  for (const error of report.errors ?? [])
-    add({
-      name: 'Playwright',
-      message: error.message || error.value,
-      stack: error.stack,
-      ...error.location,
-    })
-  function visit(group, parents) {
-    for (const spec of group.specs) {
-      for (const test of spec.tests) {
-        const name = [test.projectName, ...parents, spec.title]
-          .filter(Boolean)
-          .join(' › ')
-        const last = test.results?.at(-1)
-        if (test.status !== 'unexpected') {
-          if (
-            (test.status === 'expected' || test.status === 'flaky') &&
-            last?.status === 'passed'
-          )
-            add({ name, passed: true })
-          continue
-        }
-        const errors = last?.errors?.length ? last.errors : [last?.error]
-        const details = errors
-          .map((e) => e?.stack || e?.message || e?.value)
-          .filter(Boolean)
-          .join('\n')
-        const file = resolve(report.config.rootDir, spec.file)
-        add({
-          name,
-          file: relative(process.cwd(), file),
-          line: spec.line,
-          column: spec.column,
-          message:
-            last?.error?.message ||
-            details ||
-            'Expected ' + test.expectedStatus + ', got ' + last?.status,
-          stack: details,
-          artifacts: (last?.attachments ?? [])
-            .filter((a) => a.path)
-            .map((a) => relative(process.cwd(), a.path)),
-        })
-      }
-    }
-    for (const sub of group.suites ?? []) visit(sub, [...parents, sub.title])
-  }
-  for (const group of report.suites) visit(group, [])
+export function summary(steps, color = colors) {
+  const rows = steps.filter((row) => row.suite || row.status === 'FAIL')
+  const width = Math.max(5, ...rows.map((row) => group(row.name).length))
+  const row = (name, status, total, failed) =>
+    [
+      name.padEnd(width),
+      status,
+      String(total).padStart(5),
+      String(failed).padStart(6),
+    ].join('  ')
+  const header = row('Group', 'Status', 'Total', 'Failed')
+  return [
+    '',
+    'Summary',
+    header,
+    '─'.repeat(header.length),
+    ...rows.map((r) =>
+      row(
+        group(r.name),
+        paint(r.status, r.status === 'PASS' ? 32 : 31, color) + '  ',
+        r.total,
+        r.failures,
+      ),
+    ),
+  ].join('\n')
 }
 
-function readResults(file, kind, add) {
-  const raw = readFileSync(file, 'utf8').trim()
-  if (kind === 'vitest') return vitest(JSON.parse(raw), add)
-  if (kind === 'playwright') return playwright(JSON.parse(raw), add)
-  // Retain complete records even if a worker died during the last test.
-  for (const line of raw.split(/\r?\n/)) {
-    const row = JSON.parse(line)
-    if (row.complete) return
-    add(row)
-  }
-  throw Error('Incomplete Node test report')
-}
-
-// Successful cases go only to the terminal. Keep the JSON useful for debugging.
-export function formatResult(
-  result,
-  color = process.stdout.isTTY && !process.env.NO_COLOR,
-) {
-  const { suite, name, passed, message, cause, output } = result
-  const label = passed ? 'PASS' : 'FAIL'
-  const status = color ? `\x1b[${passed ? 32 : 31}m${label}\x1b[0m` : label
-  const title = clean([suite, name].filter(Boolean).join(' › ')).replace(
-    /\s+/g,
-    ' ',
-  )
-  const line = status + '  ' + title
+export function formatResult(result, color = colors) {
+  const { suite, name, passed, message, cause, output, ms } = result
+  const title = clean(name || group(suite)).replace(/\s+/g, ' ')
+  const time = duration(ms)
+  const line =
+    '  ' +
+    paint((passed ? '✓ ' : '✗ ') + title, passed ? 32 : 31, color) +
+    (time ? '  (' + time + ')' : '')
   if (passed) return line
 
   // A setup failure may have no structured error beyond the exit code.
@@ -126,7 +71,7 @@ export function formatResult(
     .split(/\n\s*(?:at |Call log:|Trace log:)/)[0]
     .trim()
   const brief = detail.length > 1000 ? detail.slice(0, 1000) + '…' : detail
-  return line + '\n  ' + brief.replace(/\r?\n/g, '\n  ')
+  return line + '\n    ' + brief.replace(/\r?\n/g, '\n    ')
 }
 
 export function createReport(work, destination = reportPath, emit = () => {}) {
@@ -139,63 +84,100 @@ export function createReport(work, destination = reportPath, emit = () => {}) {
   function save() {
     const temp = work + '/last-run.tmp'
     const { status, currentStep, failedTests, failedSteps } = report
-    const snapshot = { status, currentStep, failedTests, failedSteps }
-    writeFileSync(temp, JSON.stringify(snapshot, null, 2) + '\n')
+    writeFileSync(
+      temp,
+      JSON.stringify(
+        { status, currentStep, failedTests, failedSteps },
+        null,
+        2,
+      ) + '\n',
+    )
     renameSync(temp, destination)
   }
   save()
-  return {
-    report,
-    start(name) {
-      report.currentStep = name
+  function start(name) {
+    const suite = name.startsWith('test:')
+    report.currentStep = name
+    save()
+    let total = 0,
+      failures = 0,
+      issues = 0,
+      complete = false,
+      invalid = false
+    function problem(row) {
+      issues++
+      report.failedSteps.push(row)
+      emit(row)
       save()
-    },
-    finish(name, seconds, error, kind, file, tail) {
+    }
+    function receive(line) {
+      if (!line.startsWith(prefix)) return false
+      let row
+      try {
+        row = JSON.parse(line.slice(prefix.length))
+      } catch {
+        invalid = true
+        return true
+      }
+      if (complete || !row || (!row.complete && typeof row.name !== 'string')) {
+        invalid = true
+        return true
+      }
+      if (row.complete) {
+        complete = true
+        return true
+      }
+      row.suite = name
+      if (row.issue) {
+        problem({
+          ...row,
+          message: clean(row.message || 'Runner failed'),
+          stack: clean(row.stack || '').slice(0, 8000),
+        })
+        return true
+      }
+      total++
+      if (!row.passed) {
+        failures++
+        for (const key of ['message', 'stack']) {
+          if (row[key]) row[key] = clean(row[key]).slice(0, 8000)
+          else delete row[key]
+        }
+        report.failedTests.push(row)
+        save()
+      }
+      emit(row)
+      return true
+    }
+    function finish(error, tail = '') {
       delete report.currentStep
-      const start = report.failedTests.length
-      let unreadable
-      if (kind) {
-        try {
-          readResults(file, kind, (record) => {
-            if (record.passed) {
-              emit({ suite: name, ...record })
-              return
-            }
-            const failure = { suite: name, ...record }
-            for (const key of ['message', 'stack']) {
-              if (failure[key])
-                failure[key] = clean(failure[key]).slice(0, 8000)
-              else delete failure[key]
-            }
-            report.failedTests.push(failure)
-            emit(failure)
-          })
-        } catch (e) {
-          unreadable = e
-        }
-      }
-      const failures = report.failedTests.length - start
-      const failed = !!(error || unreadable || failures)
-      if (unreadable || (!failures && error)) {
-        const problem = {
+      const incomplete = suite && (!complete || invalid)
+      if (incomplete || (error && !failures && !issues)) {
+        problem({
           suite: name,
-          message: clean(error?.message ?? 'Test results unavailable'),
-          reportError: unreadable?.message,
+          message: clean(error?.message || 'Incomplete test report'),
+          reportError: incomplete
+            ? 'Missing or malformed test results'
+            : undefined,
           output: clean(tail).slice(-4000),
-        }
-        report.failedSteps.push(problem)
-        emit(problem)
+        })
       }
+      const failed = !!(error || failures || issues)
       report.steps.push({
         name,
+        suite,
         status: failed ? 'FAIL' : 'PASS',
-        seconds,
+        total,
         failures,
-        exitCode: error?.code ?? (error ? null : 0),
       })
       save()
       return !failed
-    },
+    }
+    return { receive, finish }
+  }
+  return {
+    report,
+    start,
     complete() {
       report.status = report.steps.some((s) => s.status === 'FAIL')
         ? 'failed'

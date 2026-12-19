@@ -2,6 +2,10 @@
 import { relative } from 'node:path'
 import { inspect } from 'node:util'
 
+// Prefix records to keep ordinary command output out of the results.
+export const prefix = '@leandesk '
+export const packet = (row) => prefix + JSON.stringify(row) + '\n'
+
 export default async function* results(events) {
   const parents = []
   for await (const { type, data } of events) {
@@ -17,10 +21,11 @@ export default async function* results(events) {
     )
       continue
     const name = [...parents.slice(0, data.nesting), data.name].join(' › ')
+    const ms = data.details?.duration_ms
     if (type === 'test:pass') {
       // A deeper entry means this group already printed its children.
       if (parents.length === data.nesting + 1)
-        yield JSON.stringify({ name, passed: true }) + '\n'
+        yield packet({ name, ms, passed: true })
       continue
     }
     const error = data.details?.error
@@ -30,6 +35,7 @@ export default async function* results(events) {
     const cause = error?.cause ?? error
     const result = {
       name,
+      ms,
       file: data.file && relative(process.cwd(), data.file),
       line: data.line,
       column: data.column,
@@ -51,7 +57,7 @@ export default async function* results(events) {
           }).slice(0, 2000)
       }
     }
-    yield JSON.stringify(result) + '\n'
+    yield packet(result)
   }
-  yield '{"complete":true}\n'
+  yield packet({ complete: true })
 }

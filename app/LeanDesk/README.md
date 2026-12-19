@@ -1,4 +1,4 @@
-# Learning Lean · LeanDesk 0.7.0-alpha.7
+# Learning Lean · LeanDesk 0.7.0-beta.1
 
 One private Playground with PostgreSQL persistence, Folio, Goal, Trace and optional Mathlib. Open multiple worksheets in one editing window. Other local windows can read saved copies or take over. Only open Lean code you trust.
 
@@ -80,7 +80,7 @@ Use **+** for a new worksheet, **•••** for worksheet actions and **×** to
 
 Alt+R also reopens a worksheet when the browser receives the shortcut. Use Alt+U if a desktop overlay captures Alt+R. You can press either shortcut immediately after Close. If that close is still pending, LeanDesk will reopen only the worksheet being closed, provided it goes to Trash.
 
-Edited worksheets stay in **Trash** even if you erased all the text. Choose 1, 3, 7, 14, 30, 60 or 90 days, with seven days as the default. Changing this setting keeps existing expiry dates. Untouched worksheets are discarded, including unmodified preambles. Select a title in Trash to reopen the worksheet. The bin icon beside each title lets you permanently delete just that worksheet. Confirm the title before deleting. Trash stays open so you can review the remaining worksheets. **Empty Trash…** below the list asks you to confirm the total number to delete. Neither action can be undone in the Playground. Open worksheets, browser drafts and existing ZIP copies remain intact. Browser drafts for closed or missing worksheets can be downloaded separately from Trash on the original device.
+Edited worksheets stay in **Trash** even if you erased all the text. Choose 1, 3, 7, 14, 30, 60 or 90 days, with seven days as the default. Changing this setting keeps existing expiry dates. Untouched worksheets are discarded, including unmodified preambles. Select a title in Trash to reopen the worksheet. Both deletion controls use the current palette accent, including in dark mode. The bin icon beside each title lets you permanently delete just that worksheet. Confirm the title before deleting. Trash stays open so you can review the remaining worksheets. **Empty Trash…** below the list asks you to confirm the total number to delete. Neither action can be undone in the Playground. Open worksheets, browser drafts and existing ZIP copies remain intact. Browser drafts for closed or missing worksheets can be downloaded separately from Trash on the original device.
 
 A second browser tab opens read-only while an editor is active. It can inspect saved worksheets and download them. Refresh to see changes. **Take over** transfers editing and live Lean checking to that tab. Save first when possible. The previous editor becomes read-only when it detects the transfer. Its pending writes are rejected and unacknowledged drafts stay in that browser profile. Check History on the original device before discarding any drafts. A normal stop expires the editing lease immediately. If an old tab stays open, it can reconnect first and remain the editor. If PostgreSQL stops first, the next LeanDesk startup expires leases left over from before the database restart. If only the app crashes, the lease expires after 30 seconds without renewal. Refresh after that interval or explicitly take over.
 
@@ -152,7 +152,7 @@ Run commands from the root directory containing package-lock.json and the three 
 | `npm run check` | Check the strict TypeScript client, server, protocol, and TypeScript tests |
 | `npm run build` | Build client and server and regenerate THIRD-PARTY.txt |
 | `npm start` | Serve the production build |
-| `npm --silent run test:all` | Install locked dependencies, check types, build, set up Chromium and run every automated suite including Docker and Mathlib. See [requirements](DOCKER.md#all-automated-tests). |
+| `npm --silent run test:all` | Install locked dependencies, check types, build, set up Chromium and run every automated suite including Docker and Mathlib. Shows timed results and a summary by group. See [requirements](DOCKER.md#all-automated-tests). |
 | `npm test` | Run Vitest unit tests and the Node suites against Lean and temporary worksheets |
 | `npm run test:reconnect` | Exercise network retry behavior without Docker |
 | `npm run test:examples` | Exercise all 20 worksheets against a temporary native server |

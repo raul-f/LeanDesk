@@ -12,6 +12,7 @@ import type {
 import { api, Conflict, explain, setWriter } from './api'
 import {
   localSettings,
+  openingSettings,
   saveLocal,
   preferenceQueue,
   type PreferenceView,
@@ -35,7 +36,7 @@ export type View = PreferenceView &
     databaseWarning: string
   }
 export const initial: View = {
-  settings: localSettings(),
+  settings: openingSettings(),
   settingsPending: false,
   settingsError: '',
   environment: 'core',

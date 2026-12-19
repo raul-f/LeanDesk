@@ -1,4 +1,4 @@
-# LeanDesk 0.7.0-alpha.7 · Architecture
+# LeanDesk 0.7.0-beta.1 · Architecture
 
 The app serves one trusted local Playground. Run npm from the LeanDesk application directory. npm workspaces link three packages under one lockfile.
 
@@ -14,6 +14,8 @@ The app serves one trusted local Playground. Run npm from the LeanDesk applicati
 ## Folio
 
 App keeps the Playground and its editing session mounted while Settings is active. An inert container prevents keyboard and pointer interaction with the covered editor. Returning to the Playground lays out Monaco and restores focus. The editor listens for size changes independently of the header. The pane divider is keyboard accessible on wide screens. Below 851 CSS pixels the panes stack.
+
+A small same-origin script applies the last displayed palette and mode before the editor bundle runs. Only the opening view uses the `desk.preview` hint. The preference seed and the saved PostgreSQL settings are independent of it.
 
 The appearance hook reads validated application preferences and applies CSS tokens and the matching Monaco palette. The choice of font, size, color, ornament or Focus mode never changes worksheet text. Plain text and Copy use the original Lean strings. The formatted viewer styles standalone letters and splits recognizable context lines into columns. Unrecognized goal formats fall back to the original text.
 
@@ -81,6 +83,8 @@ Both server/src and server/dist resolve the application root two levels up. Prod
 
 ## Regression checks
 
-Run `npm run test:all` for a full patch check. Browser tests create fresh data directories and import an example copy. Set LEANDESK_TEST_DEV=1 to exercise the development middleware instead. LEANDESK_CHROMIUM can point to a compatible local executable. The existing tests include intentionally invalid Lean buffers. These are diagnostics fixtures and are never installed as a worksheet.
+Run `npm --silent run test:all` for a full patch check. The Node, Vitest and Playwright reporters stream one line per finished case. The parent process owns terminal formatting, group counts and the failure-only JSON. An incomplete stream fails the group even if the last test passed.
+
+Browser tests create fresh data directories and import an example copy. Set LEANDESK_TEST_DEV=1 to exercise the development middleware instead. LEANDESK_CHROMIUM can point to a compatible local executable. The existing tests include intentionally invalid Lean buffers. These are diagnostics fixtures and are never installed as a worksheet.
 
 The example suite in tests/examples/suite.mjs runs against the native source server and the Docker production build. The Docker harness verifies an empty revision-zero database before saving a unique marker, then forces container recreation and checks text, revision, workspace identity and Lean evaluation. The test uses its own temporary Compose project and dedicated port.

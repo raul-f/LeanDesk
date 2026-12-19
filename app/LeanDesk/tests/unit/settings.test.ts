@@ -10,6 +10,7 @@ import {
 import {
   preferenceQueue,
   localSettings,
+  openingSettings,
 } from '../../client/src/services/preferences'
 
 it('validates each category, excludes device state and preserves source verbatim', () => {
@@ -64,6 +65,21 @@ it('imports valid Alpha 5 appearance keys independently', () => {
   ])
   vi.stubGlobal('localStorage', { getItem: (key: string) => prefs.get(key) })
   try {
+    prefs.set(
+      'desk.preview',
+      JSON.stringify({ mode: 'Light', palette: 'Azure', proofSize: 30 }),
+    )
+    expect(openingSettings().appearance).toMatchObject({
+      mode: 'Light',
+      palette: 'Azure',
+      proofSize: 19,
+    })
+    prefs.set('desk.preview', 'unreadable')
+    expect(openingSettings().appearance.palette).toBe('Iris')
+    prefs.set(
+      'desk.preview',
+      JSON.stringify({ mode: 'Light', palette: 'Azure' }),
+    )
     const data = settingsSchema.parse(localSettings())
     expect(data.appearance).toMatchObject({
       mode: 'Dark',

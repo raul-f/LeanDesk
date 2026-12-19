@@ -1,12 +1,12 @@
 # LeanDesk · Application status
 
-**19 December 2026 · 0.7.0-alpha.7 · Last stable 0.6.1.** See the [approved design](DESIGN-0.7.md) for scope and [Windows setup](DOCKER.md) for installation.
+**19 December 2026 · 0.7.0-beta.1 · Last stable 0.6.1.** See the [approved design](DESIGN-0.7.md) for scope and [Windows setup](DOCKER.md) for installation.
 
 ## Current checkpoint
 
 The PostgreSQL Playground resumes its selected worksheet, open tabs, order, titles and pins. Each visited worksheet has an independent editor model, cursor, undo stack, save queue, emergency draft and tab history. One browser controls editing and Lean. Other clients can read saved snapshots, download and explicitly take over. Read-only pages refresh on request.
 
-The Lean server keeps up to three virtual documents loaded by default. The worksheet menu offers a shared limit of 1–8 and per-worksheet suspension. Suspension survives restarting the application. It leaves editing and saving available. The managed Playground selects a prepared Mathlib installation automatically, with Core fallback. Alpha 7 reuses the existing preferences table. No schema migration is required.
+The Lean server keeps up to three virtual documents loaded by default. The worksheet menu offers a shared limit of 1–8 and per-worksheet suspension. Suspension survives restarting the application. It leaves editing and saving available. The managed Playground selects a prepared Mathlib installation automatically, with Core fallback. Beta 1 keeps the Alpha 7 database and archive formats. No schema migration is required.
 
 The first editing browser seeds shared appearance and proof settings. PostgreSQL stores these choices, editor options, default worksheet text and Trash retention. Focus, pane widths, section navigation and expanded panels stay local. Existing read-only windows receive fresh settings on reload or takeover.
 
@@ -18,8 +18,12 @@ Settings → Storage & recovery includes local backups, ZIP export and confirmed
 
 Raul verified Alpha 4 manually on Windows. His ten-worksheet Docker runs with the automatic limit measured a Core median of 315 ms for newly loaded documents and under 1 ms on return. The first full Mathlib import took 45.986 s. The next four took 5.747–10.488 s with a median of 6.019 s. The median return in the mixed run was 1 ms. Peak sampled process-tree RSS reached 1,322 MiB in Core and 8,995 MiB in the mixed run. These figures include shared pages and omit browser rendering. Keep first-import time and memory on the stabilization checklist.
 
-Raul reported all requested Alpha 6 checks passed. Alpha 7 adds tests for archive integrity, restore rollback, stale writers, failed backup storage, daily rotation, individual and bulk deletion from Trash and the tablet restore flow. Use `npm.cmd --silent run test:all` for every patch. The full run prints grouped results and saves failures to `test-results/.last-run.json`. Validate Docker Desktop on Windows and check touch interactions on a physical iPad when available.
+Raul reported that the complete Alpha 7 automated and manual checks passed. Beta 1 adds regression checks for the Trash controls in all eight palette and mode combinations, a delayed dark reload, live per-test timing and group totals. The native Linux Core benchmark with Lean 4.37.0 and the automatic limit measured a 263 ms cold median, a warm median below 1 ms and peak sampled process-tree RSS of 1,326 MiB. These results are specific to this environment.
+
+## Beta 1 acceptance
+
+Run `npm.cmd --silent run test:all` on Windows with Docker Desktop and prepared Mathlib. Check the two Trash actions in light and dark mode. Reload Settings and the Playground, then restart LeanDesk and confirm the active worksheet, source and saved preferences. Check touch navigation on a tablet when available. Use disposable worksheets for deletion and archive checks.
 
 ## Next increment
 
-Beta 1 covers integration, performance, regression and visual review. During stabilization address the unstyled opening placeholder and reload flash, especially in dark mode.
+Address any regressions before 0.7.0. The stable release includes the final setup guide, optional native PostgreSQL installation instructions and consolidated documentation.

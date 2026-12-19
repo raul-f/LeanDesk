@@ -1,15 +1,16 @@
 // npm supplies the CLI path even on Windows. Never spawn npm.cmd via a shell.
+import { createInterface } from 'node:readline'
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
-import { createReport, formatResult, reportPath } from './test-report.mjs'
+  createReport,
+  formatResult,
+  reportPath,
+  heading,
+  summary,
+} from './test-report.mjs'
 
 mkdirSync('test-results', { recursive: true })
 const work = mkdtempSync('test-results/.run-').replaceAll('\\', '/')
@@ -17,30 +18,31 @@ const results = createReport(work, reportPath, (row) =>
   console.log(formatResult(row)),
 )
 let tail = ''
-function run(command, args, { env = {}, capture = false, save } = {}) {
+function run(command, args, { env = {}, capture = false, receive } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       env: { ...process.env, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let output = ''
-    for (const stream of [child.stdout, child.stderr]) {
-      stream.setEncoding('utf8')
-      stream.on('data', (chunk) => {
-        if (stream === child.stdout && (capture || save)) output += chunk
-        else tail = (tail + chunk).slice(-8000)
-      })
+    const remember = (chunk) => {
+      tail = (tail + chunk).slice(-8000)
     }
+    child.stderr.setEncoding('utf8').on('data', remember)
+    if (receive) {
+      createInterface({ input: child.stdout, crlfDelay: Infinity }).on(
+        'line',
+        (line) => {
+          if (!receive(line)) remember(line + '\n')
+        },
+      )
+    } else
+      child.stdout.setEncoding('utf8').on('data', (chunk) => {
+        if (capture) output += chunk
+        else remember(chunk)
+      })
     child.on('error', reject)
     child.on('close', (code, signal) => {
-      if (save) {
-        try {
-          writeFileSync(save, output)
-        } catch (e) {
-          reject(e)
-          return
-        }
-      }
       if (code !== 0)
         reject(
           Object.assign(Error(command + ' exited with ' + (signal ?? code)), {
@@ -51,46 +53,40 @@ function run(command, args, { env = {}, capture = false, save } = {}) {
     })
   })
 }
-const npm = (args, env) =>
-  run(process.execPath, [process.env.npm_execpath, ...args], { env })
+const npm = (args, env, receive) =>
+  run(process.execPath, [process.env.npm_execpath, ...args], {
+    env,
+    receive,
+  })
 const docker = (...args) => run('docker', args, { capture: true })
-async function step(name, fn, kind) {
-  results.start(name)
+async function step(name, fn) {
+  const current = results.start(name)
+  if (name.startsWith('test:')) console.log(heading(name))
   tail = ''
-  const start = Date.now()
-  const file = work + '/' + results.report.steps.length + '.json'
   let error
   try {
-    await fn(file)
+    await fn(current.receive)
   } catch (e) {
     error = e
   }
-  return results.finish(
-    name,
-    Math.round((Date.now() - start) / 100) / 10,
-    error,
-    kind,
-    file,
-    tail,
-  )
+  return current.finish(error, tail)
 }
-function reporters(spec, failures) {
-  return [
-    '--test-reporter=spec',
-    '--test-reporter-destination=' + spec,
-    '--test-reporter=./scripts/node-failures.mjs',
-    '--test-reporter-destination=' + failures,
-  ]
-}
-function nodeSuite(name, file) {
-  const options = [process.env.NODE_OPTIONS, ...reporters('stdout', file)]
+
+const reporters = [
+  '--test-reporter=spec',
+  '--test-reporter-destination=stderr',
+  '--test-reporter=./scripts/node-failures.mjs',
+  '--test-reporter-destination=stdout',
+]
+function nodeSuite(name, receive) {
+  const options = [process.env.NODE_OPTIONS, ...reporters]
     .filter(Boolean)
     .join(' ')
-  return npm(['run', name], { NODE_OPTIONS: options })
+  return npm(['run', name], { NODE_OPTIONS: options }, receive)
 }
-async function mathlib(file) {
+async function mathlib(receive) {
   if (process.argv.includes('--native-mathlib'))
-    return nodeSuite('test:mathlib', file)
+    return nodeSuite('test:mathlib', receive)
   // Use only the installed library. No Playground, backup bind or DB key.
   const spec = JSON.parse(
     await docker('compose', '-f', 'compose.yaml', 'config', '--format', 'json'),
@@ -122,10 +118,10 @@ async function mathlib(file) {
       image,
       'node',
       '--test',
-      ...reporters('stderr', 'stdout'),
+      ...reporters,
       'tests/mathlib.test.mjs',
     ],
-    { save: file },
+    { receive },
   )
 }
 
@@ -169,19 +165,9 @@ async function main() {
         'chromium',
       ])
   })
-  await step(
-    'test:unit',
-    (file) =>
-      npm([
-        'run',
-        'test:unit',
-        '--',
-        '--reporter=default',
-        '--reporter=json',
-        '--includeTaskLocation',
-        '--outputFile.json=' + file,
-      ]),
-    'vitest',
+  const live = '--reporter=./scripts/live-reporter.mjs'
+  await step('test:unit', (receive) =>
+    npm(['run', 'test:unit', '--', live, '--includeTaskLocation'], {}, receive),
   )
   for (const name of [
     'lean',
@@ -193,22 +179,18 @@ async function main() {
     'docker',
   ]) {
     const suite = 'test:' + name
-    if (name === 'browser')
-      await step(
-        suite,
-        (file) =>
-          npm(['run', suite, '--', '--reporter=list,json'], {
-            PLAYWRIGHT_JSON_OUTPUT_FILE: file,
-          }),
-        'playwright',
-      )
-    else await step(suite, (file) => nodeSuite(suite, file), 'node')
+    await step(suite, (receive) =>
+      name === 'browser'
+        ? npm(['run', suite, '--', live], {}, receive)
+        : nodeSuite(suite, receive),
+    )
   }
-  await step('test:mathlib', mathlib, 'node')
+  await step('test:mathlib', mathlib)
 }
 try {
   await main()
   results.complete()
+  console.log(summary(results.report.steps))
   if (results.report.status === 'failed') process.exitCode = 1
 } finally {
   rmSync(work, { recursive: true, force: true })

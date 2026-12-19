@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { books, monos, type SettingsData } from '@leandesk/shared'
+import { setPreference } from '../../services/preferences'
 import { usePref } from '../../hooks/usePref'
 import { applyEditorOptions, palette } from '../editor/editor'
 import type { useWorksheet } from '../playground/useWorksheet'
@@ -29,6 +30,10 @@ export function useAppearance({ v, session }: Worksheet) {
     codeSize,
     ornament,
   } = v.settings.appearance
+  useLayoutEffect(() => {
+    if (editor)
+      setPreference('preview', JSON.stringify({ palette: color, mode }))
+  }, [editor, color, mode])
   const change = (patch: Partial<Appearance>) =>
     session.current?.configure({
       ...v.settings,

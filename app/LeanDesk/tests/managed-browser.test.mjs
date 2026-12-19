@@ -59,7 +59,7 @@ test('managed browser sessions', async (t) => {
       await start(port)
       await page.goto(url)
     }
-    return { page, url, edit, port, restart }
+    return { page, url, edit, port, restart, server: desk.server }
   }
   await t.test(
     'PostgreSQL saves, per-tab history, refresh and offline recovery',
@@ -125,6 +125,89 @@ test('managed browser sessions', async (t) => {
   }
   const selected = async (page, name) =>
     expect(button(page, name)).toHaveAttribute('aria-pressed', 'true')
+  await t.test(
+    'Trash follows each light and dark palette on a tablet',
+    async (t) => {
+      const { page, edit } = await launch(t, undefined, {
+        viewport: { width: 820, height: 1180 },
+        hasTouch: true,
+      })
+      const tap = (name) => button(page, name).tap()
+      await selected(page, 'Worksheet 1')
+      await edit('-- check the palette')
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      await tap('New worksheet')
+      await selected(page, 'Worksheet 2')
+      await tap('Close Worksheet 1')
+      await expect(button(page, 'Worksheet 1')).toHaveCount(0)
+      for (const mode of ['Light', 'Dark']) {
+        const colors = new Set()
+        for (const palette of ['Jade', 'Azure', 'Sienna', 'Iris']) {
+          await tap('Settings')
+          await tap(mode)
+          await tap(palette)
+          await selected(page, palette)
+          await tap('Trash')
+          const empty = button(page, 'Empty Trash…')
+          const remove = button(page, 'Delete Worksheet 1 permanently')
+          const color = await empty.evaluate((el) => getComputedStyle(el).color)
+          await expect(remove).toHaveCSS('color', color)
+          colors.add(color)
+          await tap('Dismiss')
+        }
+        assert.equal(colors.size, 4)
+      }
+    },
+  )
+  await t.test(
+    'dark reload uses the last palette before the editor and while waiting for PostgreSQL',
+    async (t) => {
+      const { page, server } = await launch(t)
+      await selected(page, 'Worksheet 1')
+      await button(page, 'Settings').click()
+      await button(page, 'Iris').click()
+      await button(page, 'Dark').click()
+      await expect(page.getByText('Saved to Playground')).toBeVisible()
+      const root = page.locator('html')
+      const paper = await root.evaluate(
+        (el) => getComputedStyle(el).backgroundColor,
+      )
+      const check = async () => {
+        await expect(root).toHaveAttribute('data-palette', 'Iris')
+        await expect(root).toHaveClass(/dark/)
+        await expect(root).toHaveCSS('background-color', paper)
+      }
+      const bundle = Promise.withResolvers()
+      const database = Promise.withResolvers()
+      // Intercepting traffic in Chromium can interrupt the outgoing page's
+      // keepalive release. Delay only the two responses on the fixture server.
+      const [serveRequest] = server.listeners('request')
+      server.off('request', serveRequest)
+      server.on('request', async (req, res) => {
+        if (req.url.startsWith('/index-') && req.url.endsWith('.js'))
+          await bundle.promise
+        if (req.url === '/api/load') await database.promise
+        return serveRequest.call(server, req, res)
+      })
+      try {
+        await page.reload({ waitUntil: 'commit' })
+        await expect(page.locator('#opening')).toHaveCSS('opacity', '1')
+        await check()
+        bundle.resolve()
+        await expect(page.locator('#opening')).toHaveCount(0)
+        await expect(button(page, 'Settings')).toHaveAttribute(
+          'aria-current',
+          'page',
+        )
+        await check()
+      } finally {
+        bundle.resolve()
+        database.resolve()
+      }
+      await expect(button(page, 'Trash')).toBeVisible()
+      await check()
+    },
+  )
   await t.test(
     'Alpha 5 choices seed shared settings once, focus remains local and takeover reloads preferences',
     async (t) => {

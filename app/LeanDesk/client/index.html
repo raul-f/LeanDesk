@@ -5,9 +5,51 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>LeanDesk · Playground</title>
     <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/styles/tokens.css" />
+    <script src="/appearance.js"></script>
+    <style>
+      html {
+        background: var(--paper);
+      }
+      #opening {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 12px;
+        color: var(--accent);
+        font: 24px var(--book);
+        animation: reveal 0s 180ms backwards;
+      }
+      #opening small {
+        font: 14px var(--ui);
+        color: var(--soft);
+      }
+      @keyframes reveal {
+        from {
+          opacity: 0;
+        }
+      }
+    </style>
     <script type="module" src="/src/main.tsx"></script>
   </head>
   <body>
-    <div id="root">Opening the local worksheet…</div>
+    <div id="root">
+      <div id="opening" role="status">
+        <svg
+          width="38"
+          height="38"
+          viewBox="0 0 40 40"
+          aria-hidden="true"
+          fill="currentColor"
+        >
+          <path d="M3 7q9-2 16 5v24Q11 30 3 31z" />
+          <path d="M22 12q6-7 15-6v24q-9 0-15 6z" opacity=".55" />
+        </svg>
+        LeanDesk
+        <small>Opening your workspace…</small>
+      </div>
+    </div>
   </body>
 </html>
