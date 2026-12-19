@@ -92,8 +92,16 @@ export async function verifyProduction(t, port, start) {
   assert.equal(marker.digest, '1')
   assert.equal((await post('load')).text, seed)
   await exercise(t, (run) => run(post))
+  // The examples can run in any order. Persist our own proof and evaluation
+  // before recreation, independent of the last example that happened to save.
+  const before = await post('load')
+  const proof = seed + '\nexample : 6 * 7 = 42 := by rfl\n#eval 6 * 7'
+  const checkpoint = await post('save', { base: before.digest, text: proof })
   const saved = await post('load')
-  assert.notEqual(saved.text, seed)
+  assert.equal(saved.id, opening.id)
+  assert.equal(saved.text, proof)
+  assert.equal(saved.digest, checkpoint.digest)
+  assert.equal(BigInt(saved.digest), BigInt(before.digest) + 1n)
   assert.deepEqual(await post('history'), [])
   const board = await post('access', { mode: 'renew', ...auth })
   const reader = await post('access', { mode: 'open', client: randomUUID() })
@@ -184,6 +192,7 @@ export async function verifyProduction(t, port, start) {
   assert.equal(state.limit, 1)
   assert.equal((await reopened('read', { id: copy.active })).text, saved.text)
   assert.equal(after.workspace, opening.workspace)
+  assert.equal(after.id, opening.id)
   assert.equal(after.text, saved.text)
   assert.equal(after.digest, saved.digest)
   await reopened('save', { base: '0', text: 'stale' }, 409)
@@ -191,7 +200,7 @@ export async function verifyProduction(t, port, start) {
   const { messages } = await reopened('diagnostics', { token })
   assert.deepEqual(
     messages.map((m) => m.message.trim()),
-    ['8'],
+    ['42'],
   )
   assert.equal((await reopened('status')).engine, 'Lean 4.37.0')
   const fresh = await reopened('change', {

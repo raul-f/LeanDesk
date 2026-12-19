@@ -83,6 +83,7 @@
   width: 15px;
 }
 .chip {
+  background: linear-gradient(108deg, var(--accent) 74%, var(--secondary) 74%);
   height: 60px;
   overflow: hidden;
   border-radius: 4px;

@@ -6,7 +6,7 @@ The immediate goal is to learn and write Lean every day. The longer goal is to f
 |---|---|---|
 | 0.5 · Portability and stabilization | Native and Docker launchers, worksheet reliability and editor refinements | Complete |
 | 0.6 · Mathematical infrastructure | Optional pinned Mathlib, Lake integration and import-aware Trace | Complete at 0.6.1 |
-| 0.7 · Workspace and persistence | Multiple worksheets, PostgreSQL, Folio settings, recovery and portability | Beta 2, stabilization in progress |
+| 0.7 · Workspace and persistence | Multiple worksheets, PostgreSQL, Folio settings, recovery and portability | Release candidate 1, pending acceptance |
 | 0.8 · Development environment | Improve editor and Lean language tools before building the curriculum | Approved direction, feature list open |
 
 ## 0.7 · Workspace and persistence

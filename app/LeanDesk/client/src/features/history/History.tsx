@@ -165,7 +165,7 @@ export function History({ session, close, download, locked, readOnly }: Props) {
             </button>
             {item.draft && !readOnly && (
               <button
-                className="ui tool alarm"
+                className="ui tool destructive"
                 onClick={() => confirmAction('discard')}
               >
                 Discard draft
@@ -200,6 +200,7 @@ export function History({ session, close, download, locked, readOnly }: Props) {
           )}
           {confirming === 'discard' && item.draft && (
             <Confirm
+              destructive
               title="Discard this draft?"
               action="Discard permanently"
               cancel={() => confirmAction(undefined)}

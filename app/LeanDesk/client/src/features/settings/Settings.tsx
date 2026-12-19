@@ -298,21 +298,14 @@ export function Settings({
             <>
               <h3>Color scheme</h3>
               <div className="schemes">
-                {schemes.map((n, i) => (
+                {schemes.map((n) => (
                   <button
                     key={n}
                     className="ui"
                     aria-pressed={n === a.color}
                     onClick={() => a.change({ palette: n })}
                   >
-                    <span
-                      className="chip"
-                      style={{
-                        background: (a.dark
-                          ? ['#80dfc2', '#8ccdfc', '#f2a777', '#bcb2ff']
-                          : ['#11695c', '#285f86', '#98432b', '#6653b5'])[i],
-                      }}
-                    >
+                    <span className="chip" data-swatch={n}>
                       <Wave />
                     </span>
                     <span className="row spread">

@@ -1,14 +1,16 @@
 # LeanDesk · Application status
 
-**19 December 2026 · 0.7.0-beta.2 · Last stable 0.6.1.** See the [approved design](DESIGN-0.7.md) for scope and [Windows setup](DOCKER.md) for installation.
+**19 December 2026 · 0.7.0-rc.1 · Last stable 0.6.1.** See the [approved design](DESIGN-0.7.md) for scope and [Windows setup](DOCKER.md) for installation.
 
 ## Current checkpoint
 
-Beta 2 retries an uncertain PostgreSQL save with the original revision and text before saving newer edits. Invalid buffers stay editable and downloadable. After an interrupted worksheet operation, the editor pauses while the client verifies the server selection and editing rights. Keep the tab open during recovery. Download unsaved work before reloading.
+RC 1 adds paired palette previews and uses the secondary color for deleting worksheets, emptying Trash and discarding a draft. Ordinary actions retain the primary color.
+
+LeanDesk retries an uncertain PostgreSQL save with the original revision and text before saving newer edits. Invalid buffers stay editable and downloadable. After an interrupted worksheet operation, the editor pauses while the client verifies the server selection and editing rights. Keep the tab open during recovery. Download unsaved work before reloading.
 
 The PostgreSQL Playground resumes its selected worksheet, open tabs, order, titles and pins. Each visited worksheet has an independent editor model, cursor, undo stack, save queue, emergency draft and tab history. One browser controls editing and Lean. Other clients can read saved snapshots, download and explicitly take over. Read-only pages refresh on request.
 
-The Lean server keeps up to three virtual documents loaded by default. The worksheet menu offers a shared limit of 1–8 and per-worksheet suspension. Suspension survives restarting the application. It leaves editing and saving available. The managed Playground selects a prepared Mathlib installation automatically, with Core fallback. Beta 2 keeps the Alpha 7 database and archive formats. No schema migration is required.
+The Lean server keeps up to three virtual documents loaded by default. The worksheet menu offers a shared limit of 1–8 and per-worksheet suspension. Suspension survives restarting the application. It leaves editing and saving available. The managed Playground selects a prepared Mathlib installation automatically, with Core fallback. RC 1 keeps the Beta 2 database and archive formats. No schema migration is required.
 
 The first editing browser seeds shared appearance and proof settings. PostgreSQL stores these choices, editor options, default worksheet text and Trash retention. Focus, pane widths, section navigation and expanded panels stay local. Existing read-only windows receive fresh settings on reload or takeover.
 
@@ -24,10 +26,14 @@ Raul reported that the complete Alpha 7 automated and manual checks passed. Beta
 
 Raul reported that the Beta 1 automated suite passed. The remaining brief refresh blink was acceptable in normal use.
 
-## Beta 2 acceptance
+Raul reported that the full Beta 2 suite and a basic manual check passed.
 
-Run `npm.cmd --silent run test:all` on Windows with Docker Desktop and prepared Mathlib. The recovery tests use disposable databases and browser profiles. No manual fault injection is needed. During normal use, watch for incorrect save status, stale tabs and unexpected identifier colors.
+## RC 1 acceptance
+
+The Linux verification used native PostgreSQL 17, Lean 4.37.0 and Chromium. The production persistence scenario also ran across a native server restart. The tablet checks used an emulated touch viewport. Physical iPad behavior and Docker recreation on Windows remain separate checks.
+
+Run `npm.cmd --silent run test:all` on Windows with Docker Desktop and prepared Mathlib. After the update, confirm the usual Playground opens with the expected worksheet and settings. The tests use disposable data. No manual deletion or archive replacement is needed.
 
 ## Next increment
 
-Address any regressions before 0.7.0. The stable release includes the final setup guide, optional native PostgreSQL installation instructions and consolidated documentation.
+Resolve release blockers before 0.7.0. At stable release, consolidate the remaining design decisions, retire the temporary design document and include optional native PostgreSQL installation instructions. The default Docker and native launchers already share the Compose database.

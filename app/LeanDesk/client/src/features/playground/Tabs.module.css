@@ -276,17 +276,18 @@ dialog.modal[data-panel='trash'] {
   min-height: 44px;
   min-width: 44px;
   padding: 8px;
-  color: var(--accent);
+  color: var(--secondary);
+  outline-color: var(--secondary);
 }
 .trashFooter button:global(.ui).emptyTrash {
   font-size: 0.89rem;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--secondary) 55%, transparent);
   padding-inline: 14px;
 }
 .trashList button.remove:hover:not(:disabled),
 .trashFooter button.emptyTrash:hover:not(:disabled) {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--secondary);
+  background: color-mix(in srgb, var(--secondary) 10%, transparent);
 }
 .modal :global(.confirm) strong {
   white-space: normal;

@@ -364,6 +364,24 @@ test('managed browser sessions', async (t) => {
     },
   )
 
+  // Read the intended pair independently of the controls under test.
+  const paletteColors = (page) =>
+    page.evaluate(() => {
+      const probe = document.createElement('span')
+      document.body.append(probe)
+      function color(token) {
+        probe.style.color = 'var(--' + token + ')'
+        return getComputedStyle(probe).color
+      }
+      const pair = {
+        primary: color('accent'),
+        secondary: color('secondary'),
+        card: color('card'),
+      }
+      probe.remove()
+      return pair
+    })
+
   await t.test(
     'Trash follows each light and dark palette on a tablet',
     async (t) => {
@@ -386,12 +404,34 @@ test('managed browser sessions', async (t) => {
           await tap(mode)
           await tap(palette)
           await selected(page, palette)
+          const { primary, secondary, card } = await paletteColors(page)
+          assert.notEqual(primary, secondary)
+          const chip = button(page, palette).locator('.chip')
+          const preview = await chip.evaluate(
+            (el) => getComputedStyle(el).backgroundImage,
+          )
+          assert.ok(preview.includes(primary) && preview.includes(secondary))
           await tap('Trash')
           const empty = button(page, 'Empty Trash…')
           const remove = button(page, 'Delete Worksheet 1 permanently')
-          const color = await empty.evaluate((el) => getComputedStyle(el).color)
-          await expect(remove).toHaveCSS('color', color)
-          colors.add(color)
+          await expect(
+            page.getByTitle('Reopen Worksheet 1').locator('svg'),
+          ).toHaveCSS('color', primary)
+          for (const [trigger, action] of [
+            [remove, 'Delete permanently'],
+            [empty, 'Empty Trash'],
+          ]) {
+            await expect(trigger).toHaveCSS('color', secondary)
+            await expect(trigger.locator('svg')).toHaveCSS('color', secondary)
+            await trigger.hover()
+            await expect(trigger).toHaveCSS('color', secondary)
+            await trigger.tap()
+            const confirm = button(page, action)
+            await expect(confirm).toHaveCSS('background-color', secondary)
+            await expect(confirm).toHaveCSS('color', card)
+            await tap('Cancel')
+          }
+          colors.add(secondary)
           await tap('Dismiss')
         }
         assert.equal(colors.size, 4)
@@ -1063,6 +1103,20 @@ test('managed browser sessions', async (t) => {
       assert.equal((await post('load')).text, '-- newer')
       await button(page, 'Take over').click()
       await button(page, 'Take over editing').click()
+      await expect(page.getByLabel('Revision preview')).toHaveValue('-- draft')
+      const { primary, secondary } = await paletteColors(page)
+      const discard = button(page, 'Discard draft')
+      await expect(discard).toHaveCSS('color', secondary)
+      await expect(button(page, 'Restore copy')).toHaveCSS(
+        'background-color',
+        primary,
+      )
+      await discard.click()
+      await expect(button(page, 'Discard permanently')).toHaveCSS(
+        'background-color',
+        secondary,
+      )
+      await button(page, 'Cancel').click()
       await expect(page.getByLabel('Revision preview')).toHaveValue('-- draft')
       assert.equal((await post('load')).text, '-- newer')
     },

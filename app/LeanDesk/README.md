@@ -1,4 +1,4 @@
-# Learning Lean · LeanDesk 0.7.0-beta.2
+# Learning Lean · LeanDesk 0.7.0-rc.1
 
 One private Playground with PostgreSQL persistence, Folio, Goal, Trace and optional Mathlib. Open multiple worksheets in one editing window. Other local windows can read saved copies or take over. Only open Lean code you trust.
 
@@ -51,7 +51,7 @@ If installation fails, review the first error and retry after correcting it. Run
 
 - The corners in the header toggle **Focus mode**. History, Download and worksheet actions move beside the tabs. Escape closes an open dialog or Find first, then exits Focus. The keyboard icon opens the shortcut list. The clock arrow beside the Lean version restarts Lean.
 - Drag the divider to resize the editor. With the divider focused, use the left and right arrows. Double-click it or press Enter to restore the default split. At widths up to 850 px, scroll down from the editor to see the Infoview.
-- Open **Settings → Appearance** to choose Jade, Azure, Sienna or Iris, switch between Light, Dark and System, set both typefaces and sizes, or turn off the wave. Reset restores the appearance defaults. The live example is a typography sample. On smaller screens the editor reduces its font size automatically.
+- Open **Settings → Appearance** to choose Jade, Azure, Sienna or Iris, switch between Light, Dark and System, set both typefaces and sizes, or turn off the wave. Reset restores the appearance defaults. Each preview pairs the primary color with a smaller secondary band. The secondary color marks permanent deletion and draft disposal, including their confirmation buttons. Reopening a worksheet uses the primary color. On smaller screens the editor reduces its font size automatically.
 - Refreshing Settings reopens the same section in this tab. Select **Playground** or press Escape to leave Settings. The worksheet, its undo stack and pending saves stay active.
 - The editor footer shows the save state, a help button, the Lean environment and the cursor position. The Infoview footer controls text formatting and Copy. Its position identifies the displayed proof state while the cursor moves. Collapse hypotheses or messages with their headings. Error and warning counts remain visible when messages are collapsed.
 
@@ -100,6 +100,8 @@ After a native build, run `node tests/checking-benchmark.mjs` for a ten-workshee
 - History in the managed Playground keeps previous versions in this tab. Automatic copies are sampled at ten-second intervals. Explicit saves and restores keep changed versions. History is bounded to 30 copies and 1.5 million UTF-16 units, subject to browser limits. It survives normal refresh. Browser session restoration can retain it after closing. Choose All saves to see retained copies individually.
 - Unacknowledged drafts remain in this browser profile at the same address and port. Review the recovery dialog after a failure. Private browsing, clearing site data and limited storage may prevent recovery. Drafts contain plain text.
 - During an outage keep the tab open. Saves retry when the connection returns. In a revision conflict saving pauses. Download your text before reloading the saved copy. A new session in temporary mode has its own recovery identity and never writes to PostgreSQL.
+- If PostgreSQL saved an edit but the reply was lost, LeanDesk verifies that save before submitting newer text. Keep the tab open. If a worksheet operation is interrupted, editing can pause while LeanDesk verifies the open tabs and editing rights. Download unsaved work before reloading.
+- An invalid or oversized worksheet stays editable. Download a copy, then correct the text to resume saving. Lean syntax errors and unfinished proofs do not block saving.
 - Closing a worksheet keeps its history while it remains in Trash in this browser tab. Deleting a worksheet, emptying Trash or reaching the expiry date removes the corresponding session history. Restoring an archive starts a new session history.
 
 ## Backups and archives
@@ -119,7 +121,7 @@ Use tests/Example.lean in a disposable worksheet for the line references below. 
 
 - Place the cursor at the end of line 6 after **by**. Then move to the end of lines 7 and 8. Watch the left input change from a to b. The last rewrite should leave no goals. In **Trace**, the three proof states appear together without visiting each line. Click any step to move the cursor to its proof state.
 - Delete the final bracket. Wait for the diagnostic, then undo with Ctrl+Z. **Restart Lean** should reconnect without resetting the document.
-- Switch between **Goal** and **Trace** in Infoview. Both use Folio typography and colors. Formatted goals show case names separately from hypotheses. **Plain text** shows the original Lean goal strings. **Light**, **Dark** and **System** are independent of the Infoview. Preferences are stored in this browser.
+- Switch between **Goal** and **Trace** in Infoview. Both use Folio typography and colors. Formatted goals show case names separately from hypotheses. **Plain text** shows the original Lean goal strings. **Light**, **Dark** and **System** are independent of the Infoview. These choices follow the shared and local rules under [Settings](#settings).
 - Type a Lean abbreviation such as `\to`, `\forall` or `\_1` and press Tab. Space and Tab leave backslash escapes in string and character literals intact. Unicode input remains available in comments. Ctrl+F searches. Ctrl+H opens Find and Replace. Ctrl+S requests an immediate save.
 - Hover over a name to see the type and documentation available from Lean. Try `h₁` in the first rewrite or `List.map` in `#check List.map`.
 - Ctrl+/ toggles `--` on the current or selected lines, including when your keyboard requires Shift to type slash. Alternatively press Ctrl+K followed by Ctrl+C to comment, or Ctrl+K followed by Ctrl+U to uncomment. Shift+Alt+A toggles `/- … -/` around a selection. Ctrl+Z undoes either operation.
@@ -138,7 +140,7 @@ Use tests/Example.lean in a disposable worksheet for the line references below. 
 
 The application uses Monaco, React and TypeScript, plus a Node.js bridge to Lean's language server. The custom Infoview presents Lean's plain goals and file diagnostics. Highlighting of source tokens is approximate. Plain text preserves Lean's goal strings. No goals at one position does not certify the whole worksheet. Review warnings, assumptions and the statement.
 
-Core supports standard Lean and Std. Mathlib is optional. This build has no semantic completion, official Infoview widgets, a full execution tree of compound tactics, general expression differences, LaTeX conversion, multi-file navigation or remote access. The hypotheses and variables share a collapsible section. The worksheet limit is one million UTF-16 units.
+Core supports standard Lean and Std. Mathlib is optional. This build has no semantic completion, official Infoview widgets, a full execution tree of compound tactics, general expression differences, LaTeX conversion, multi-file navigation or remote access. The hypotheses and variables share a collapsible section. The worksheet limit is one million Unicode code points. A letter such as 𝔸 counts once toward that limit and takes two UTF-16 units in editor offsets.
 
 Lean 4.37.0 checked the example on Linux. It states that equalities a = b and b = c give equal images of a and c under the composition of the two functions. The proof uses the two hypotheses directly. The command `#print axioms map_chain` reported no axioms.
 
@@ -158,7 +160,7 @@ Run commands from the root directory containing package-lock.json and the three 
 | `npm run test:examples` | Exercise all 20 worksheets against a temporary native server |
 | `npm run mathlib` | Prepare the optional native Mathlib environment |
 | `npm run test:mathlib` | Check the optional native installation against the production build |
-| `npm run test:db` | Test PostgreSQL with an isolated Compose project after building |
+| `npm run test:db` | Test PostgreSQL in isolation and verify the production assets after building |
 | `npm run test:db:browser` | Verify saves, tab history and an outage with Chromium and a fresh cluster |
 | `npm run test:docker` | Build the production image and check all 20 worksheets and persistence in a temporary Compose project |
 | `npx playwright install chromium` | Install the browser for end-to-end tests once |

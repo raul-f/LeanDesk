@@ -82,6 +82,7 @@ export function TrashList({
       {v.tabError && <p role="alert">{v.tabError}</p>}
       {deletion && (
         <Confirm
+          destructive
           title={target ? 'Delete worksheet?' : 'Empty Trash?'}
           action={target ? 'Delete permanently' : 'Empty Trash'}
           disabled={

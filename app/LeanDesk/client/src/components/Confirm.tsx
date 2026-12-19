@@ -7,6 +7,7 @@ type Props = {
   cancel: () => void
   accept: () => void
   disabled?: boolean
+  destructive?: boolean
 }
 
 export function Confirm({
@@ -16,6 +17,7 @@ export function Confirm({
   cancel,
   accept,
   disabled,
+  destructive,
 }: Props) {
   const modal = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -41,7 +43,9 @@ export function Confirm({
           Cancel
         </button>
         <button
-          className="ui tool primary"
+          className={
+            destructive ? 'ui tool primary destructive' : 'ui tool primary'
+          }
           disabled={disabled}
           onClick={accept}
         >

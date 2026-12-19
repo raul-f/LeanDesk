@@ -1,4 +1,4 @@
-# LeanDesk 0.7.0-beta.2 · Architecture
+# LeanDesk 0.7.0-rc.1 · Architecture
 
 The app serves one trusted local Playground. Run npm from the LeanDesk application directory. npm workspaces link three packages under one lockfile.
 
@@ -17,7 +17,7 @@ App keeps the Playground and its editing session mounted while Settings is activ
 
 A small same-origin script applies the last displayed palette and mode before the editor bundle runs. Only the opening view uses the `desk.preview` hint. The preference seed and the saved PostgreSQL settings are independent of it.
 
-The appearance hook reads validated application preferences and applies CSS tokens and the matching Monaco palette. The choice of font, size, color, ornament or Focus mode never changes worksheet text. Plain text and Copy use the original Lean strings. The formatted viewer styles standalone letters and splits recognizable context lines into columns. Unrecognized goal formats fall back to the original text.
+The appearance hook reads validated application preferences and applies CSS tokens and the matching Monaco palette. Each light and dark palette defines a primary accent and a secondary color in tokens.css. The Settings previews use those same values. Reserve the secondary color for permanent removal actions. Diagnostic severity colors remain independent. The choice of font, size, color, ornament or Focus mode never changes worksheet text. Plain text and Copy use the original Lean strings. The formatted viewer styles standalone letters and splits recognizable context lines into columns. Unrecognized goal formats fall back to the original text.
 
 A close request references its own worksheet. If its model is loaded the client checks for a conflict, flushes that worksheet and supplies its updated revision. An unvisited tab uses the board revision for that document. PostgreSQL still checks the revision and pin state. Closing a background document preserves the active editor.
 
@@ -85,6 +85,8 @@ Both server/src and server/dist resolve the application root two levels up. Prod
 
 Run `npm --silent run test:all` for a full patch check. The Node, Vitest and Playwright reporters stream one line per finished case. The parent process owns terminal formatting, group counts and the failure-only JSON. An incomplete stream fails the group even if the last test passed.
 
+The database test suite also compares the built client files against the production HTTP server, including media types and byte equality. Managed Chromium tests check the palette previews, restore icon, deletion controls and confirmations in light and dark tablet layouts.
+
 Browser tests create fresh data directories and import an example copy. Set LEANDESK_TEST_DEV=1 to exercise the development middleware instead. LEANDESK_CHROMIUM can point to a compatible local executable. The existing tests include intentionally invalid Lean buffers. These are diagnostics fixtures and are never installed as a worksheet.
 
-The example suite in tests/examples/suite.mjs runs against the native source server and the Docker production build. The Docker harness verifies an empty revision-zero database before saving a unique marker, then forces container recreation and checks text, revision, workspace identity and Lean evaluation. The test uses its own temporary Compose project and dedicated port.
+The example suite in tests/examples/suite.mjs runs against the native source server and the Docker production build. The Docker harness verifies an empty revision-zero database, saves a unique marker and runs all 20 examples. It then saves its own proof and evaluation before container recreation and checks exact text, revision, worksheet and workspace identity and Lean output after reopening. The persistence assertions are independent of example order. The test uses its own temporary Compose project and dedicated port.

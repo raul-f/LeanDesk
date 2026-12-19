@@ -225,6 +225,19 @@ button.ui.tool.primary:hover:not(:disabled) {
   color: var(--card);
   filter: brightness(1.09);
 }
+/* Use the secondary color for permanent removal, including keyboard focus. */
+button.ui.tool.destructive {
+  --accent: var(--secondary);
+  --tint: color-mix(in srgb, var(--secondary) 10%, transparent);
+  color: var(--secondary);
+}
+button.ui.tool.primary.destructive {
+  color: var(--card);
+}
+button.ui.tool.primary.destructive:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--secondary) 88%, var(--ink));
+  filter: none;
+}
 .confirm .row {
   justify-content: flex-end;
   margin-top: 24px;

@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { extname } from 'node:path'
 import {
   connectDatabase,
   openPostgres,
@@ -855,5 +856,54 @@ test('daily snapshots follow changed days of use, survive restart and skip uncha
     assert.equal((await tick('12', '-- third')).length, 3)
   } finally {
     db.release()
+  }
+})
+
+test('production serves the built public assets with their original bytes and media types', async (t) => {
+  const managed = await openManaged(null)
+  const desk = serve(
+    managed.store,
+    managed.dir,
+    managed.file,
+    undefined,
+    managed.close,
+  )
+  t.after(() => desk.shutdown())
+  desk.server.listen(0, '127.0.0.1')
+  await once(desk.server, 'listening')
+  const url = 'http://127.0.0.1:' + desk.server.address().port + '/'
+  const dist = new URL('../client/dist/', import.meta.url)
+  const types = {
+    '.html': 'text/html',
+    '.css': 'text/css',
+    '.js': 'text/javascript',
+    '.ttf': 'font/ttf',
+    '.woff': 'font/woff',
+  }
+  const files = readdirSync(dist)
+  for (const name of ['index.html', 'appearance.js'])
+    assert.ok(files.includes(name), name)
+  assert.ok(files.some((name) => /^editor\.worker.*\.js$/.test(name)))
+  for (const name of files) {
+    const expected = types[extname(name)]
+    assert.ok(expected, 'Review the new build output ' + name)
+    const response = await fetch(url + name)
+    assert.equal(response.status, 200, name)
+    assert.equal(
+      response.headers.get('content-type')?.split(';')[0],
+      expected,
+      name,
+    )
+    const body = Buffer.from(await response.arrayBuffer())
+    assert.ok(body.equals(readFileSync(new URL(name, dist))), name)
+  }
+  for (const name of [
+    'package.json',
+    'server/dist/index.mjs',
+    'index.js.map',
+  ]) {
+    const response = await fetch(url + name)
+    await response.text()
+    assert.equal(response.status, 404, name)
   }
 })
