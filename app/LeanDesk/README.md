@@ -1,14 +1,18 @@
-# Learning Lean · LeanDesk 0.7.0-rc.1
+# Learning Lean · LeanDesk 0.7.0
 
 One private Playground with PostgreSQL persistence, Folio, Goal, Trace and optional Mathlib. Open multiple worksheets in one editing window. Other local windows can read saved copies or take over. Only open Lean code you trust.
 
-[Release status](APP_STATUS.md) · [Docker and Windows setup](DOCKER.md) · [Design](DESIGN-0.7.md) · [Architecture](ARCHITECTURE.md)
+[Release status](APP_STATUS.md) · [Docker and Windows setup](DOCKER.md) · [Decisions](DECISIONS.md) · [Roadmap](ROADMAP.md) · [Architecture](ARCHITECTURE.md)
+
+## Upgrading from 0.7.0-rc.1
+
+Wait for **Saved** and **Saved to Playground** if changing settings. Close the tabs and run `Stop.cmd`. Apply the stable patch from the repository root. Keep the existing Compose project, volumes and backup directory. Run the [full test suite](DOCKER.md#all-automated-tests) in the app folder, then launch `Start.cmd`. The release updates metadata, documentation and one recovery test. The first managed launch on an existing RC 1 database creates and verifies an upgrade backup. No schema change, import or reset is required.
 
 ## Start on Windows
 
 Run Start.cmd from this folder. It starts Docker Desktop if needed, provisions PostgreSQL automatically and opens LeanDesk. Wait for Saved before closing. Use Stop.cmd to stop the containers and retain the volumes. The first start opens a fresh blank worksheet. The old 0.6.1 files remain separate.
 
-For terminal startup, native development, isolated projects and recovery see [Docker and Windows setup](DOCKER.md). Full Docker needs no PostgreSQL installation on Windows. Native Node and Lean use the same Compose database by default. Stop the full stack before using native mode.
+For terminal startup, native development, isolated projects and recovery see [Docker and Windows setup](DOCKER.md). Full Docker needs no PostgreSQL installation on Windows. The [optional Windows database guide](DOCKER.md#optional-standalone-postgresql-on-windows) is for a separate installation. Native Node and Lean use the same Compose database by default. Stop the full stack before using native mode.
 
 ~~~powershell
 npm.cmd ci --include=dev

@@ -1,8 +1,8 @@
-# LeanDesk 0.7.0-rc.1 · Windows and Docker
+# LeanDesk 0.7.0 · Windows and Docker
 
-## Updating from Beta 2 to RC 1
+## Updating an existing Playground
 
-Wait for Saved, close the browser tabs and run Stop.cmd. Keep the same Compose project, pgdata and dbkey. Apply the patch from the Learning Lean repository root. Run tests from app/LeanDesk, then run Start.cmd. RC 1 keeps the Beta 2 database and archive formats. On the first launch after a version change, LeanDesk verifies a safety backup of the existing Playground before recording the new release. If startup fails, inspect `docker compose logs --tail 60 leandesk` and check the host backup directory and available disk space.
+Follow the [stable upgrade steps](README.md#upgrading-from-070-rc1). Keep the existing project, pgdata and dbkey together. For a failed startup run `docker compose logs --tail 60 leandesk`, check the host backup folder and available disk space, then retry. A failed safety copy blocks the upgrade. Preserve the existing volumes while diagnosing the problem.
 
 The default writable host bind is `app/LeanDesk-data/backups` under the repository root, outside the PostgreSQL volume and ignored by Git. Start.cmd creates the folder. When launching Compose directly, create the folder first and ensure the container user can write there. To use a different drive, set LEANDESK_BACKUP_ROOT to an absolute path in both launch environments. The container sees /backups. Its Settings hint shows the default host path. Use your override when set.
 
@@ -79,7 +79,27 @@ npm.cmd run dev -- --isolated --open
 docker compose -p leandesk-development -f compose.yaml -f compose.native.yaml down
 ~~~
 
-The separate project uses port 55433 by default. Use the same loopback browser address for normal launches. Drafts and preferences are origin-specific.
+The separate project uses port 55433 by default. Use the same loopback browser address for normal launches. Browser drafts and interface state are origin-specific. Shared application settings live in the selected database.
+
+## Optional standalone PostgreSQL on Windows
+
+Skip this section for LeanDesk. Both `Start.cmd` and `Develop.cmd` use PostgreSQL 17 in Compose. Installing a Windows service creates a separate cluster. It will neither import your Playground nor replace the database used by these launchers.
+
+For a separate Windows installation, for example to use PostgreSQL in other projects, follow the [official Windows download page](https://www.postgresql.org/download/windows/) and [EDB installer guide](https://www.enterprisedb.com/docs/supported-open-source/postgresql/installing/windows/).
+
+1. Choose a current 64-bit PostgreSQL 17 installer to match the major version used here. Run it with administrator privileges.
+2. Select PostgreSQL Server and Command Line Tools. pgAdmin 4 is optional. You can skip Stack Builder.
+3. Use a new or empty data directory outside the repository. If an older installation left data behind, keep it separate. Store the password for the `postgres` administrator in a password manager.
+4. Use port 5432 if free and keep the default locale unless you have a reason to change it. Leave 55432 and 55433 available for LeanDesk. Finish the wizard.
+5. For the default installation path, run the following in PowerShell. Adjust the path and port if you changed them. Enter the password at the prompt.
+
+~~~powershell
+$pg = Join-Path $env:ProgramFiles 'PostgreSQL\17\bin'
+& "$pg\pg_isready.exe" -h 127.0.0.1 -p 5432
+& "$pg\psql.exe" -h 127.0.0.1 -p 5432 -U postgres -d postgres -W -c 'SELECT version();'
+~~~
+
+The first command should report that the service accepts connections. The second should return the installed server version. No change to LeanDesk credentials or configuration is necessary.
 
 ## Optional Mathlib
 

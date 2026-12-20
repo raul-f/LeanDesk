@@ -170,17 +170,19 @@ test('managed browser sessions', async (t) => {
       const { page, port, edit } = await launch(t)
       await selected(page, 'Worksheet 1')
       const { post, opening } = await connect(port)
+      // Keep routing installed across the renewal. Interrupt only the close.
       let request
-      await page.route(
-        '**/api/change',
-        (route) => {
-          request = route.request().postDataJSON()
-          return route.abort('failed')
-        },
-        { times: 1 },
-      )
+      await page.route('**/api/change', (route) => {
+        if (request) return route.continue()
+        request = route.request().postDataJSON()
+        return route.abort('failed')
+      })
       await button(page, 'Close worksheet').click()
-      await expect(page.getByText(/change was not applied/)).toBeVisible()
+      // Allow one 6.5 s request timeout and the next 2.2 s heartbeat.
+      await expect(page.getByText(/change was not applied/)).toBeVisible({
+        timeout: 15000,
+      })
+      await expect(button(page, 'Close worksheet')).toBeEnabled()
       assert.equal(request.action.type, 'close')
       await post('change', request, 409)
       assert.equal((await post('load')).id, opening.id)
